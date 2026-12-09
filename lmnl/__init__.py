@@ -14,6 +14,8 @@ from .rules import (
     verdict,
     would_cycle,
 )
+from .store import Store
+from .memory import Memory
 
 __all__ = [
     "EVIDENCE_KINDS",
@@ -21,7 +23,9 @@ __all__ = [
     "VERDICTS",
     "Evidence",
     "KeyedClaim",
+    "Memory",
     "RuleError",
+    "Store",
     "check_repeat",
     "grounded_map",
     "initial_state",
