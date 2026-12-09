@@ -389,7 +389,7 @@ def test_stdio_subprocess_round_trip_and_persistence(tmp_path):
     async def scenario():
         params = StdioServerParameters(
             command=sys.executable,
-            args=["-m", "lmnl.mcp_server", "--db", str(db)],
+            args=["-m", "lmnl.mcp_server", "--db", str(db), "--no-verify-documents"],
             cwd=str(REPO_ROOT),
         )
         async with stdio_client(params) as (read_stream, write_stream):
@@ -423,3 +423,38 @@ def test_stdio_subprocess_round_trip_and_persistence(tmp_path):
         assert explained["memory"]["state"] == "established"
     finally:
         memory.close()
+
+
+def test_stdio_server_verifies_documents_by_default_from_cwd(tmp_path):
+    """Without --docs-root, the cwd is the docs root, so verification is on."""
+    db = tmp_path / "db"
+
+    async def scenario():
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=["-m", "lmnl.mcp_server", "--db", str(db)],
+            cwd=str(REPO_ROOT),
+        )
+        async with stdio_client(params) as (read_stream, write_stream):
+            async with ClientSession(read_stream, write_stream) as session:
+                initialized = await session.initialize()
+                assert initialized.instructions is not None
+                result = await session.call_tool(
+                    "remember",
+                    {
+                        "text": "the readme is long",
+                        "state": "established",
+                        "evidence": [
+                            {
+                                "kind": "document",
+                                "ref": "README.md",
+                                "supports": True,
+                                "excerpt": "a quote that is not in the readme",
+                            }
+                        ],
+                    },
+                )
+                assert result.is_error is True
+                assert "excerpt not found" in result.content[0].text
+
+    asyncio.run(scenario())

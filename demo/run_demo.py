@@ -112,7 +112,14 @@ async def run(db_path: str, pace: float, color: bool) -> int:
 
     params = StdioServerParameters(
         command=sys.executable,
-        args=["-m", "lmnl.mcp_server", "--db", str(db_path)],
+        args=[
+            "-m",
+            "lmnl.mcp_server",
+            "--db",
+            str(db_path),
+            "--docs-root",
+            str(REPO_ROOT),
+        ],
         cwd=str(REPO_ROOT),
     )
 
@@ -206,16 +213,39 @@ async def run(db_path: str, pace: float, color: bool) -> int:
             explain_result = await session.call_tool("explain", explain_args)
             explained = body(explain_result)
             narrator.result(explain_result.content[0].text)
+            narrator.note(
+                "the agent tries to cite the migration doc, but the quote is wrong"
+            )
+            fabricated_args = {
+                "text": "The payments service database is MySQL 8",
+                "state": "established",
+                "evidence": [
+                    {
+                        "kind": "document",
+                        "ref": MIGRATION,
+                        "supports": True,
+                        "excerpt": "Payments moved to MySQL in 2025",
+                    }
+                ],
+                "subject": "payments database",
+                "predicate": "is",
+                "value": "MySQL 8",
+            }
+            narrator.call("remember", fabricated_args)
+            fabricated_result = await session.call_tool("remember", fabricated_args)
+            narrator.result(fabricated_result.content[0].text, label="error  ")
             record(
                 4,
-                "assumption, generated evidence only",
+                "generated evidence stays an assumption, fabricated citation refused",
                 explained["memory"]["state"] == "assumption"
                 and explained["memory"]["grounded"] is False
                 and bool(explained["evidence"])
                 and all(
                     evidence["kind"] == "generated"
                     for evidence in explained["evidence"]
-                ),
+                )
+                and fabricated_result.is_error
+                and "excerpt not found" in fabricated_result.content[0].text,
             )
             await asyncio.sleep(pace)
 

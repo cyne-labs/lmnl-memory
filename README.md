@@ -26,6 +26,7 @@ A memory is a **fact** only when it is grounded: `established`, or `derived` fro
 
 - **Remember and recall.** Free-text memories with full-text recall from a Relate index.
 - **Check.** Memories can be keyed (`subject`, `predicate`, `value`). `check` gives a verdict with citations: `SUPPORTED`, `CONTRADICTED`, `UNGROUNDED` or `UNKNOWN`. Each check is stored in the graph as an audit record.
+- **Citations are checked.** When a memory cites a document, the server opens the file and refuses the write unless the quoted excerpt is really in it, is long enough to mean something, and (for keyed memories) mentions the value being claimed. Paths must stay inside the project. A checked quote is stored with the time and a SHA-256 digest of the file.
 - **Conflicts are kept, not overwritten.** A new value that conflicts with a fact is stored as `verifiable`, with a note naming the conflict. A fact is replaced only by an explicit `supersedes` with a reason. The old fact stays in the graph with a `SUPERSEDES` edge.
 - **Explain.** Every memory has its evidence, sources and state transitions in the graph.
 - **MCP server.** Five tools: `remember`, `check`, `recall`, `attach_evidence` and `explain`. The agent never gets raw Cypher write access.
@@ -118,6 +119,7 @@ These are deliberate, and worth knowing before you rely on LMNL:
 - **`check` is voluntary.** The server instructions tell the agent to call it before stating facts, but an agent can skip it. The `Stop` hook is the backstop for that.
 - **The gate matches words, not meaning.** It only catches keyed subjects and values that memory already knows. It handles plurals, `db` for `database`, version numbers and a `not` directly before the value. It does not understand paraphrase or other negations. It can miss a wrong claim, and it can occasionally block a correct one.
 - **The gate runs at the end of a turn,** not while the reply is streaming, and only in Claude Code through the hook.
+- **Only document citations are checked.** Evidence of kind `observation` is recorded as the agent states it, and the agent is accountable for it. For memories without a key, a citation must be a real quote from the file, but it is not checked against the claim's meaning.
 - **LMNL does not stop hallucination in general.** It stops unsupported claims from being saved as fact, and it flags replies that contradict facts it holds.
 - **One writer per store.** This is a Relate rule. The MCP server is the writer; the gate and CLI open the store read-only beside it.
 

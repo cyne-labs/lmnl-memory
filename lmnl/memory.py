@@ -11,8 +11,10 @@ the thread that created it. Calling a method from another thread raises
 
 from __future__ import annotations
 
+import hashlib
 import re
 from datetime import datetime, timezone
+from pathlib import Path
 
 from . import rules
 from .store import Store
@@ -33,15 +35,79 @@ def _num_id(identifier: str) -> tuple[str, int]:
         return (str(identifier), 0)
 
 
+def _normalize_quote(text: str) -> str:
+    """Casefold, collapse whitespace runs, strip, and drop Markdown
+    emphasis characters, so emphasis does not break an exact quote."""
+    text = re.sub(r"\s+", " ", text.casefold())
+    text = re.sub(r"[*_`]", "", text)
+    return text.strip()
+
+
+_TOKEN = re.compile(r"[a-z0-9]+")
+_DIGITS = re.compile(r"\d+")
+
+# A quoted excerpt has to be at least this many characters long and carry
+# at least this many alphanumeric characters to be a usable quote.
+_MIN_EXCERPT_LENGTH = 12
+_MIN_EXCERPT_ALPHANUMERIC = 2
+
+# A cited document larger than this is refused unread.
+_MAX_CITED_BYTES = 5_000_000
+
+
+def _token_matches(value_token: str, excerpt_token: str) -> bool:
+    """True when an excerpt token speaks about a value token.
+
+    Equal tokens match; a plural in either direction matches; and when
+    the value token has four or more characters the excerpt token may
+    start with it (``postgres`` speaks about ``postgresql``).
+    """
+    if value_token == excerpt_token:
+        return True
+    for left, right in (
+        (value_token, excerpt_token),
+        (excerpt_token, value_token),
+    ):
+        if (
+            left + "s" == right
+            or left + "es" == right
+            or right + "s" == left
+            or right + "es" == left
+        ):
+            return True
+    return len(value_token) >= 4 and excerpt_token.startswith(value_token)
+
+
+def _excerpt_mentions(value: str, excerpt: str) -> bool:
+    """True when an excerpt speaks about the value being claimed.
+
+    The value's first token must match some excerpt token, and every
+    digit run in the value must also appear as a digit run in the
+    excerpt.
+    """
+    value_tokens = _TOKEN.findall(value.casefold())
+    excerpt_tokens = _TOKEN.findall(excerpt.casefold())
+    if not value_tokens or not any(
+        _token_matches(value_tokens[0], token) for token in excerpt_tokens
+    ):
+        return False
+    value_digits = _DIGITS.findall(value)
+    excerpt_digits = _DIGITS.findall(excerpt)
+    return all(digit in excerpt_digits for digit in value_digits)
+
+
 class Memory:
     """A Relate-backed LMNL memory.
 
     Use it only from the thread that constructed it.
     """
 
-    def __init__(self, path: str, clock=None) -> None:
+    def __init__(
+        self, path: str, clock=None, docs_root: str | Path | None = None
+    ) -> None:
         self._store = Store(path)
         self._clock = clock
+        self._docs_root = Path(docs_root).resolve() if docs_root is not None else None
 
     # ------------------------------------------------------------- helpers
 
@@ -49,6 +115,81 @@ class Memory:
         if self._clock is not None:
             return self._clock()
         return datetime.now(timezone.utc).isoformat()
+
+    def _verify_documents(
+        self, evidence: list[rules.Evidence], now: str, value: str | None = None
+    ) -> list[tuple[rules.Evidence, dict]]:
+        """Verify document evidence against the docs root, if one is set.
+
+        Returns one ``(evidence, extra)`` pair per evidence item: the extra
+        properties to store on the evidence node (the canonical relative
+        ``ref``, ``verified_at`` and ``digest``) for verified document
+        evidence, an empty dict for anything else. Raises ``RuleError`` when
+        any document evidence fails; nothing has been written when this
+        raises."""
+        results: list[tuple[rules.Evidence, dict]] = []
+        for item in evidence:
+            if self._docs_root is None or item.kind != "document":
+                results.append((item, {}))
+                continue
+            ref = item.ref
+            if "\x00" in ref or ":" in ref or Path(ref).is_absolute():
+                raise rules.RuleError(
+                    f"document evidence must be a file inside the docs root: {ref}"
+                )
+            try:
+                path = (self._docs_root / ref).resolve()
+                inside = path.is_relative_to(self._docs_root)
+            except (OSError, ValueError):
+                raise rules.RuleError(
+                    f"document evidence must be a file inside the docs root: {ref}"
+                ) from None
+            if not inside:
+                raise rules.RuleError(
+                    f"document evidence must be a file inside the docs root: {ref}"
+                )
+            if not path.is_file():
+                raise rules.RuleError(f"cited document not found: {ref}")
+            if path.stat().st_size > _MAX_CITED_BYTES:
+                raise rules.RuleError(f"cited document too large: {ref}")
+            data = path.read_bytes()
+            if b"\x00" in data:
+                raise rules.RuleError(f"cited document is not text: {ref}")
+            text = data.decode("utf-8", errors="replace")
+            digest = "sha256:" + hashlib.sha256(data).hexdigest()
+            normalized = _normalize_quote(item.excerpt)
+            alnum = re.sub(r"[^a-z0-9]", "", normalized)
+            if (
+                len(normalized) < _MIN_EXCERPT_LENGTH
+                or len(alnum) < _MIN_EXCERPT_ALPHANUMERIC
+            ):
+                raise rules.RuleError(
+                    f"document evidence needs an excerpt quoted from {ref}"
+                )
+            if normalized not in _normalize_quote(text):
+                raise rules.RuleError(
+                    f'excerpt not found in {ref}: "{item.excerpt[:80]}"'
+                )
+            extra = {
+                "ref": path.relative_to(self._docs_root).as_posix(),
+                "verified_at": now,
+                "digest": digest,
+            }
+            results.append((item, extra))
+
+        if self._docs_root is not None and value is not None:
+            supporting = [
+                item
+                for item, _ in results
+                if item.kind == "document" and item.supports
+            ]
+            if supporting and not any(
+                _excerpt_mentions(value, item.excerpt) for item in supporting
+            ):
+                raise rules.RuleError(
+                    f'no cited excerpt mentions the value "{value}"'
+                )
+        return results
 
     def _memory_rows(self) -> list[dict]:
         return self._store.rows(
@@ -91,7 +232,9 @@ class Memory:
         rows = self._store.rows(
             "MATCH (:Memory {id: $id})-[r:SUPPORTED_BY|REFUTED_BY]->(e:Evidence) "
             "RETURN e.id AS id, e.kind AS kind, e.ref AS ref, "
-            "e.excerpt AS excerpt, e.added_at AS added_at, type(r) AS rel",
+            "e.excerpt AS excerpt, e.added_at AS added_at, "
+            "e.verified_at AS verified_at, e.digest AS digest, "
+            "type(r) AS rel",
             {"id": memory_id},
         )
         for row in rows:
@@ -110,17 +253,23 @@ class Memory:
             for row in self._evidence_rows(memory_id)
         ]
 
-    def _add_evidence(self, memory_id: str, item: rules.Evidence, now: str) -> str:
+    def _add_evidence(
+        self, memory_id: str, item: rules.Evidence, now: str, extra: dict | None = None
+    ) -> str:
+        extra = extra or {}
         evidence_id = self._store.next_id("e")
         self._store.run(
             "CREATE (:Evidence {id: $id, kind: $kind, ref: $ref, "
-            "excerpt: $excerpt, added_at: $at})",
+            "excerpt: $excerpt, added_at: $at, verified_at: $verified_at, "
+            "digest: $digest})",
             {
                 "id": evidence_id,
                 "kind": item.kind,
-                "ref": item.ref,
+                "ref": extra.get("ref") or item.ref,
                 "excerpt": item.excerpt,
                 "at": now,
+                "verified_at": extra.get("verified_at"),
+                "digest": extra.get("digest"),
             },
         )
         rel = "SUPPORTED_BY" if item.supports else "REFUTED_BY"
@@ -209,12 +358,12 @@ class Memory:
         )
 
     def _attach_one(
-        self, row: dict, item: rules.Evidence, now: str
+        self, row: dict, item: rules.Evidence, now: str, extra: dict | None = None
     ) -> tuple[str, str, str]:
         """Attach one evidence item to `row`, returning (old, new, note)."""
         memory_id = row["id"]
         current = row["state"]
-        self._add_evidence(memory_id, item, now)
+        self._add_evidence(memory_id, item, now, extra)
         new_state, note = rules.next_state(
             current, self._evidence_objects(memory_id)
         )
@@ -262,6 +411,7 @@ class Memory:
         items = [rules.Evidence.from_dict(item) for item in (evidence or [])]
         sources = list(derived_from or [])
         now = self._now()
+        extras = self._verify_documents(items, now, value=value)
         norm = rules.normalize(text)
 
         with self._store.transaction():
@@ -284,8 +434,8 @@ class Memory:
                     {"id": existing["id"], "seen": seen, "at": now},
                 )
                 current_state = existing["state"]
-                for item in items:
-                    _, current_state, _ = self._attach_one(existing, item, now)
+                for item, extra in extras:
+                    _, current_state, _ = self._attach_one(existing, item, now, extra)
                     existing["state"] = current_state
                 note = f"seen {seen} times; state is {current_state}"
                 memory = self._memory_dict(
@@ -356,8 +506,8 @@ class Memory:
                     "at": now,
                 },
             )
-            for item in items:
-                self._add_evidence(new_id, item, now)
+            for item, extra in extras:
+                self._add_evidence(new_id, item, now, extra)
             for source in sources:
                 self._store.run(
                     "MATCH (n:Memory {id: $id}), (s:Memory {id: $src}) "
@@ -397,11 +547,12 @@ class Memory:
         """Attach one evidence item to an existing memory."""
         item = rules.Evidence.from_dict(evidence)
         now = self._now()
+        row = self._load_row(memory_id)
+        item, extra = self._verify_documents([item], now, value=row["value"])[0]
         with self._store.transaction():
-            row = self._load_row(memory_id)
             if row["superseded"]:
                 raise rules.RuleError(f"memory is superseded: {memory_id}")
-            old_state, _, note = self._attach_one(row, item, now)
+            old_state, _, note = self._attach_one(row, item, now, extra)
             memory = self._memory_dict(
                 self._load_row(memory_id), self._grounded()
             )
@@ -532,6 +683,8 @@ class Memory:
                 "excerpt": item["excerpt"],
                 "supports": item["supports"],
                 "added_at": item["added_at"],
+                "verified_at": item["verified_at"],
+                "digest": item["digest"],
             }
             for item in self._evidence_rows(memory_id)
         ]

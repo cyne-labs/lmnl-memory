@@ -158,10 +158,13 @@ def build_graph(path: str) -> dict:
                 "kind": row["kind"] or "",
                 "ref": row["ref"] or "",
                 "excerpt": row["excerpt"] or "",
+                "verified_at": row["verified_at"],
+                "digest": row["digest"],
             }
             for row in store.rows(
                 "MATCH (e:Evidence) RETURN e.id AS id, e.kind AS kind, "
-                "e.ref AS ref, e.excerpt AS excerpt"
+                "e.ref AS ref, e.excerpt AS excerpt, "
+                "e.verified_at AS verified_at, e.digest AS digest"
             )
         ]
         evidence.sort(key=lambda item: (item["ref"], _num_id(item["id"])))

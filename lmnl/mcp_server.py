@@ -19,6 +19,7 @@ import argparse
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated, Any
 
 from mcp.server.mcpserver import MCPServer
@@ -50,8 +51,11 @@ _STATE_HELP = (
 _EVIDENCE_HELP = (
     'A list of evidence items, each {"kind": "document"|"observation"|'
     '"generated", "ref": "...", "supports": true|false, "excerpt": "..."} '
-    "('excerpt' is optional). Generated evidence (anything the model wrote) "
-    "never establishes a memory; only document or observation evidence does."
+    "('excerpt' is optional). For document evidence, ref must be a file path "
+    "relative to the project and excerpt must quote an exact passage from "
+    "that file; the server checks the quote before anything is stored. "
+    "Generated evidence (anything the model wrote) never establishes a "
+    "memory; only document or observation evidence does."
 )
 
 
@@ -61,8 +65,9 @@ _EVIDENCE_HELP = (
 class _MemoryWorker:
     """Owns the one ``Memory`` and the one thread allowed to touch it."""
 
-    def __init__(self, db_path: str) -> None:
+    def __init__(self, db_path: str, docs_root: str | None = None) -> None:
         self._db_path = db_path
+        self._docs_root = docs_root
         self._executor: ThreadPoolExecutor | None = None
         self._memory: Memory | None = None
 
@@ -76,7 +81,7 @@ class _MemoryWorker:
     def _memory_on_worker(self) -> Memory:
         # Only ever called on the executor's single worker thread.
         if self._memory is None:
-            self._memory = Memory(self._db_path)
+            self._memory = Memory(self._db_path, docs_root=self._docs_root)
         return self._memory
 
     def _call(self, method: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
@@ -205,9 +210,13 @@ def _error(message: str) -> CallToolResult:
 # --------------------------------------------------------------- factory
 
 
-def create_server(db_path: str) -> MCPServer:
-    """Build the LMNL MCP server backed by the directory store at ``db_path``."""
-    worker = _MemoryWorker(db_path)
+def create_server(db_path: str, docs_root: str | None = None) -> MCPServer:
+    """Build the LMNL MCP server backed by the directory store at ``db_path``.
+
+    When ``docs_root`` is given, document evidence must cite a file inside
+    it and quote an exact excerpt from it; the server verifies both.
+    """
+    worker = _MemoryWorker(db_path, docs_root)
 
     @asynccontextmanager
     async def lifespan(_server: MCPServer):
@@ -372,7 +381,9 @@ def create_server(db_path: str) -> MCPServer:
             Field(
                 description=(
                     "Non-empty source reference, for example "
-                    "'docs/adr-007.md' or 'chat:turn-12'."
+                    "'docs/adr-007.md' or 'chat:turn-12'. For document "
+                    "evidence the path must be relative to the project and "
+                    "the file must exist."
                 )
             ),
         ],
@@ -381,7 +392,14 @@ def create_server(db_path: str) -> MCPServer:
             Field(description="True if the source supports the memory, false if it refutes it."),
         ] = True,
         excerpt: Annotated[
-            str, Field(description="Optional quoted excerpt from the source.")
+            str,
+            Field(
+                description=(
+                    "Optional quoted excerpt from the source. For document "
+                    "evidence it must match the file exactly; the server "
+                    "checks it."
+                )
+            ),
         ] = "",
     ) -> CallToolResult:
         """Attach one piece of evidence to an existing memory.
@@ -435,8 +453,26 @@ def main(argv: list[str] | None = None) -> None:
         required=True,
         help="Path to the memory directory store (created if missing).",
     )
+    parser.add_argument(
+        "--docs-root",
+        default=None,
+        help="Directory to verify document evidence against. Defaults to "
+        "the current working directory; pass --no-verify-documents to turn "
+        "verification off.",
+    )
+    parser.add_argument(
+        "--no-verify-documents",
+        action="store_true",
+        help="Do not verify document evidence. Document evidence is "
+        "verified against --docs-root when verification is on.",
+    )
     args = parser.parse_args(argv)
-    create_server(args.db).run("stdio")
+    docs_root = None
+    if not args.no_verify_documents:
+        docs_root = (
+            args.docs_root if args.docs_root is not None else str(Path.cwd())
+        )
+    create_server(args.db, docs_root=docs_root).run("stdio")
 
 
 if __name__ == "__main__":

@@ -19,6 +19,7 @@ from pathlib import Path
 from lmnl.memory import Memory
 
 DOCS = Path(__file__).resolve().parent / "docs"
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 ADR = "demo/docs/adr-007-payments-database.md"
 ROSTER = "demo/docs/team-roster.md"
@@ -66,7 +67,7 @@ def seed(db_path: str, reset: bool = False) -> dict[str, dict]:
     if reset:
         _reset(path)
 
-    memory = Memory(str(path))
+    memory = Memory(str(path), docs_root=str(REPO_ROOT))
     try:
         postgres = memory.remember(
             "The payments database is Postgres 16",

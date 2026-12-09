@@ -34,6 +34,10 @@ def test_scripted_demo_passes_every_step(tmp_path):
         "9. gate blocks stale Postgres reply, passes MySQL reply: PASS"
         in result.stdout
     )
+    assert (
+        "4. generated evidence stays an assumption, fabricated citation refused: PASS"
+        in result.stdout
+    )
     assert result.stdout.count("PASS") == 9
     assert "FAIL" not in result.stdout
 
