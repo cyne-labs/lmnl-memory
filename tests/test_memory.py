@@ -659,3 +659,30 @@ def test_repeated_memory_cannot_supersede(tmp_path):
         mem.remember("beta", state="established", supersedes=a, reason="x")
     assert mem.explain(a)["memory"]["superseded"] is False
     mem.close()
+
+
+def test_supersede_note_names_the_memory_it_replaced(tmp_path):
+    mem = Memory(str(tmp_path / "db"))
+    old = mem.remember(
+        "the payments database is Postgres 16",
+        state="established",
+        evidence=[doc("docs/adr-007.md")],
+        subject="payments database",
+        predicate="is",
+        value="Postgres 16",
+    )
+    old_id = old["memory"]["id"]
+    new = mem.remember(
+        "the payments database is MySQL 8",
+        state="established",
+        evidence=[doc("docs/migration-2026-12.md")],
+        subject="payments database",
+        predicate="is",
+        value="MySQL 8",
+        supersedes=old_id,
+        reason="migration completed 2026-12-08",
+    )
+    assert new["note"].endswith(
+        f"; supersedes {old_id} (migration completed 2026-12-08)"
+    )
+    mem.close()

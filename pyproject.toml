@@ -10,5 +10,8 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest"]
 
+[project.scripts]
+lmnl-mcp = "lmnl.mcp_server:main"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

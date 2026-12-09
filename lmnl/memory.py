@@ -388,6 +388,8 @@ class Memory:
                     now,
                 )
             self._add_transition(new_id, "none", final_state, note, now)
+            if target is not None:
+                note = f"{note}; supersedes {supersedes} ({reason})"
             memory = self._memory_dict(self._load_row(new_id), self._grounded())
             return {"memory": memory, "created": True, "note": note}
 
