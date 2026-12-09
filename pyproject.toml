@@ -1,0 +1,14 @@
+[project]
+name = "lmnl-memory"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "relate-db>=1.6,<2",
+    "mcp>=2.3",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
