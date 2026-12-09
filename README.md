@@ -6,6 +6,8 @@ LMNL is a general memory system: an agent can store anything and recall it later
 
 Everything runs locally. There is no cloud service and no model inside the engine: the rules are deterministic code.
 
+![The LMNL viewer after the demo: the Postgres fact is struck through, the rumour is a dashed assumption seen five times, and checks sit beside the memories they cite.](docs/viewer.png)
+
 ## The five states
 
 | State | Meaning |
@@ -81,6 +83,28 @@ Then open `http://127.0.0.1:8765/`. States are drawn as materials: established f
 
 ```
 .venv\Scripts\python -m demo.seed --db data/lmnl-db --reset
+```
+
+### Explore the graph with the Relate CLI
+
+The store is a normal Relate database, so you can query it directly with the [`relate` CLI](https://relatedb.ai). `--read-only` lets you query it while the MCP server is writing.
+
+What replaced what, and what lost its grounding because of it:
+
+```
+relate -d data/demo-db --read-only "MATCH (new:Memory)-[s:SUPERSEDES]->(old:Memory) OPTIONAL MATCH (d:Memory)-[:DERIVED_FROM]->(old) RETURN new.text AS now_true, old.text AS replaced, s.reason AS why, collect(d.text) AS lost_grounding"
+```
+
+Which evidence each memory stands on (the rumour has five pieces, all generated, so it stays an assumption):
+
+```
+relate -d data/demo-db --read-only "MATCH (m:Memory)-[:SUPPORTED_BY]->(e:Evidence) RETURN m.id AS memory, m.state AS state, e.kind AS kind, e.ref AS source ORDER BY memory LIMIT 20"
+```
+
+Every check the agent made, and what it was checked against:
+
+```
+relate -d data/demo-db --read-only "MATCH (c:Check)-[:CITES]->(m:Memory) RETURN c.id AS check, c.verdict AS verdict, c.value AS claimed, m.text AS cited ORDER BY check"
 ```
 
 ## The demo story
