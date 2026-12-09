@@ -12,6 +12,7 @@ dev = ["pytest"]
 
 [project.scripts]
 lmnl-mcp = "lmnl.mcp_server:main"
+lmnl = "lmnl.cli:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
