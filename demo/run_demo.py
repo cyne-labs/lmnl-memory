@@ -22,6 +22,8 @@ from pathlib import Path
 from mcp import ClientSession, StdioServerParameters, stdio_client
 
 from demo import seed as demo_seed
+from lmnl.gate import Finding, load_keys, scan
+from lmnl.store import Store
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = "demo/docs/migration-2026-12.md"
@@ -319,6 +321,53 @@ async def run(db_path: str, pace: float, color: bool) -> int:
                 and rumour_id not in fact_ids
                 and backup_id not in fact_ids,
             )
+            await asyncio.sleep(pace)
+
+            # ---------------------------------------------------- step 9
+            narrator.step(9, "the say-time gate: scan two draft replies")
+            # Open the live store read-only, exactly as lmnl.gate does,
+            # while the MCP server keeps its writer connection open.
+            store = Store(str(db_path), read_only=True)
+            try:
+                keys = load_keys(store)
+            finally:
+                store.close()
+            narrator.note(
+                f"gate reads {len(keys)} keys read-only while the server runs"
+            )
+
+            stale_draft = (
+                "Heads up: the payments DB is on Postgres 16, "
+                "so use pg_dump for backups."
+            )
+            narrator.note(f"draft a: {stale_draft}")
+            stale_findings = scan(stale_draft, keys)
+            narrator.result(_findings_text(stale_findings))
+
+            fresh_draft = (
+                "The payments database now runs MySQL 8, "
+                "backups use mysqldump."
+            )
+            narrator.note(f"draft b: {fresh_draft}")
+            fresh_findings = scan(fresh_draft, keys)
+            narrator.result(_findings_text(fresh_findings))
+
+            contradicted = [
+                finding
+                for finding in stale_findings
+                if finding.verdict == "CONTRADICTED"
+            ]
+            record(
+                9,
+                "gate blocks stale Postgres reply, passes MySQL reply",
+                len(contradicted) == 1
+                and contradicted[0].memory_id == new_id
+                and MIGRATION in contradicted[0].refs
+                and not any(
+                    finding.verdict == "CONTRADICTED"
+                    for finding in fresh_findings
+                ),
+            )
 
     # -------------------------------------------------------- summary block
     print()
@@ -333,6 +382,12 @@ async def run(db_path: str, pace: float, color: bool) -> int:
 def _tag(memory: dict) -> str:
     fact = bool(memory["grounded"]) and not memory["superseded"]
     return f'{memory["state"]}, fact' if fact else memory["state"]
+
+
+def _findings_text(findings: list[Finding]) -> str:
+    if not findings:
+        return "no findings"
+    return "\n".join(f"{finding.verdict} {finding.message}" for finding in findings)
 
 
 def _recall_text(results: list[dict]) -> str:

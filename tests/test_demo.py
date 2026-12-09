@@ -28,9 +28,13 @@ def test_scripted_demo_passes_every_step(tmp_path):
     assert "CONTRADICTED" in result.stdout
     assert "SUPPORTED" in result.stdout
     assert "seen 5 times" in result.stdout
-    for number in range(1, 9):
+    for number in range(1, 10):
         assert f"STEP {number}" in result.stdout
-    assert result.stdout.count("PASS") == 8
+    assert (
+        "9. gate blocks stale Postgres reply, passes MySQL reply: PASS"
+        in result.stdout
+    )
+    assert result.stdout.count("PASS") == 9
     assert "FAIL" not in result.stdout
 
 
