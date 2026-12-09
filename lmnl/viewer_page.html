@@ -1,0 +1,1426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LMNL memory</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500&family=Spectral:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
+<style>
+:root{
+  --vellum:#E7ECEF;
+  --ink:#1D2B3A;
+  /* graphite darkened from #858C94 (3.2:1 on paper) to 5.4:1 for the 4.5:1 floor */
+  --graphite:#60676F;
+  /* lighter graphite for non-text strokes only; text keeps --graphite */
+  --graphite-line:#8E959C;
+  --rule:#C9D1D7;
+  --redpencil:#C0262D;
+  --paper:#F7F9FA;
+}
+*{box-sizing:border-box;}
+html,body{height:100%;}
+body{
+  margin:0;
+  background:var(--vellum);
+  color:var(--ink);
+  font-family:"Public Sans",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+}
+#shell{display:flex;height:100vh;width:100%;overflow:hidden;}
+#stage{
+  flex:1 1 auto;
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  padding:26px 32px 0 36px;
+  overflow:hidden;
+}
+#frame{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;}
+#masthead{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:24px;
+  flex-wrap:wrap;
+}
+#title-line{display:flex;align-items:baseline;gap:14px;min-width:0;flex-wrap:wrap;}
+h1{
+  margin:0;
+  font-family:"Spectral",Georgia,serif;
+  font-size:22px;
+  font-weight:500;
+  line-height:1.1;
+  white-space:nowrap;
+}
+#store-meta{
+  display:flex;
+  align-items:baseline;
+  gap:10px;
+  font-size:13px;
+  color:var(--graphite);
+  min-width:0;
+}
+#store-path{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+#updated{white-space:nowrap;}
+#legend{
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:flex-end;
+  gap:6px 12px;
+  max-width:none;
+  padding-top:3px;
+}
+@media (min-width:1280px){
+  #legend{flex-wrap:nowrap;}
+}
+.legend-item{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink);white-space:nowrap;}
+.legend-item svg{display:block;overflow:visible;}
+#error{
+  margin-top:10px;
+  font-size:13px;
+  color:var(--redpencil);
+}
+#error[hidden]{display:none;}
+#graph-scroll{
+  flex:1 1 auto;
+  min-height:0;
+  overflow:auto;
+  margin-top:16px;
+  padding-bottom:28px;
+}
+#graph{display:block;width:100%;height:auto;}
+.caption{
+  font-family:"Public Sans",system-ui,sans-serif;
+  font-size:12px;
+  fill:var(--graphite);
+}
+.node{cursor:pointer;outline:none;}
+.node:focus .focus-ring,
+.node:focus-visible .focus-ring{opacity:1;}
+.focus-ring{opacity:0;}
+.node-text{font-family:"Spectral",Georgia,serif;font-size:14px;}
+.evidence-ref{font-family:"Public Sans",system-ui,sans-serif;font-size:12px;}
+.check-letter{font-family:"Public Sans",system-ui,sans-serif;font-size:12px;font-weight:500;}
+.check-value{font-family:"Public Sans",system-ui,sans-serif;font-size:12px;}
+.edge{fill:none;}
+.edge.SUPPORTED_BY{stroke:var(--ink);stroke-width:1;}
+.edge.REFUTED_BY{stroke:var(--redpencil);stroke-width:1.2;}
+.edge.DERIVED_FROM{stroke:var(--ink);stroke-width:1;stroke-dasharray:2 2;}
+.edge.SUPERSEDES{stroke:var(--redpencil);stroke-width:1.5;}
+.edge.CITES{stroke:var(--graphite-line);stroke-width:0.75;}
+.strike{fill:none;stroke:var(--redpencil);stroke-width:1.4;}
+.tally{stroke:var(--graphite);stroke-width:1;}
+#detail{
+  flex:0 0 360px;
+  width:360px;
+  height:100vh;
+  overflow-y:auto;
+  background:var(--paper);
+  border-left:1px solid var(--rule);
+  padding:26px 24px 56px;
+}
+#detail[hidden]{display:none;}
+.panel-top{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:18px;}
+.panel-kind{font-size:13px;color:var(--graphite);}
+.close{
+  appearance:none;
+  background:none;
+  border:0;
+  padding:0;
+  margin:0;
+  font-family:"Public Sans",system-ui,sans-serif;
+  font-size:13px;
+  color:var(--ink);
+  text-decoration:underline;
+  text-underline-offset:3px;
+  cursor:pointer;
+}
+.close:hover{color:var(--graphite);}
+.memory-text{
+  margin:0 0 16px;
+  font-family:"Spectral",Georgia,serif;
+  font-size:18px;
+  line-height:1.45;
+}
+.state-line{margin:0 0 10px;font-size:14px;line-height:1.4;}
+.key-line{margin:0 0 18px;font-size:13px;line-height:1.5;color:var(--ink);}
+.key-label{color:var(--graphite);margin-right:8px;}
+#detail h3{
+  margin:24px 0 8px;
+  font-size:13px;
+  font-weight:500;
+  color:var(--ink);
+}
+.evidence-list{list-style:none;margin:0;padding:0;}
+.evidence-list li{margin:0 0 14px;}
+.evidence-list a,.link{
+  color:var(--ink);
+  text-decoration:underline;
+  text-underline-offset:2px;
+  cursor:pointer;
+}
+.evidence-list a:hover,.link:hover{color:var(--graphite);}
+.ev-kind{display:block;font-size:12px;color:var(--graphite);margin-top:2px;}
+.excerpt{
+  margin:6px 0 0;
+  font-family:"Spectral",Georgia,serif;
+  font-style:italic;
+  font-size:14px;
+  line-height:1.5;
+}
+.muted{margin:0;font-size:13px;color:var(--graphite);}
+.link-list{list-style:none;margin:0;padding:0;}
+.link-list li{margin:0 0 7px;font-size:13px;line-height:1.4;}
+.history{margin:0;padding-left:20px;}
+.history li{margin:0 0 12px;font-size:13px;line-height:1.45;}
+.history .transition{display:block;color:var(--ink);}
+.history .reason{display:block;color:var(--graphite);}
+.history time{display:block;font-size:12px;color:var(--graphite);margin-top:2px;}
+.detail-ref{
+  margin:0 0 10px;
+  font-family:"Public Sans",system-ui,sans-serif;
+  font-size:15px;
+  line-height:1.4;
+  word-break:break-word;
+}
+.verdict{font-size:15px;font-weight:500;margin:0 0 10px;}
+.verdict.contradicted{color:var(--redpencil);}
+@media (max-width:900px){
+  #stage{padding:22px 20px 0 22px;}
+  #detail{padding:22px 18px 48px;}
+}
+@media (prefers-reduced-motion: no-preference){
+  .node.appeared{animation:node-in 200ms ease-out;}
+  @keyframes node-in{from{opacity:0;}to{opacity:1;}}
+}
+</style>
+</head>
+<body>
+<svg id="shared-defs" width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute">
+  <defs>
+    <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#8E959C" stroke-width="1" stroke-opacity="0.55"></line>
+    </pattern>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1 1 L9 5 L1 9" fill="none" stroke="#C0262D" stroke-width="1.5"></path>
+    </marker>
+  </defs>
+</svg>
+<div id="shell">
+  <main id="stage">
+    <div id="frame">
+      <div id="masthead">
+        <div id="title-line">
+          <h1>LMNL memory</h1>
+          <div id="store-meta">
+            <span id="store-path">{{STORE_PATH}}</span>
+            <span id="updated"></span>
+          </div>
+        </div>
+        <div id="legend" aria-label="Node legend"></div>
+      </div>
+      <div id="error" role="status" hidden></div>
+      <div id="graph-scroll">
+        <svg id="graph" role="img" aria-label="LMNL memory graph" preserveAspectRatio="xMinYMin meet"></svg>
+      </div>
+    </div>
+  </main>
+  <aside id="detail" aria-label="Detail" hidden></aside>
+</div>
+<script>
+(function(){
+  "use strict";
+
+  var INK = "#1D2B3A";
+  var GRAPHITE = "#60676F";
+  var GRAPHITE_LINE = "#8E959C";
+  var RED = "#C0262D";
+  var RULE = "#C9D1D7";
+  var PAPER = "#F7F9FA";
+
+  var LEFT = 44;
+  var TOP = 54;
+  var COL_GAP = 92;
+  var NODE_GAP = 26;
+  var PAIR_GAP = 12;
+  var LINE_H = 19;
+  var MEM_W = 260;
+  var EVID_W = 180;
+  var CHECK_SIZE = 18;
+  var CHECK_STEP = 30;
+  var CHECK_COL_W = 170;
+
+  var graphSvg = document.getElementById("graph");
+  var scroll = document.getElementById("graph-scroll");
+  var detail = document.getElementById("detail");
+  var legend = document.getElementById("legend");
+  var errorLine = document.getElementById("error");
+  var updatedEl = document.getElementById("updated");
+
+  var graph = null;
+  var version = null;
+  var selected = null;
+  var polling = false;
+
+  var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // -------------------------------------------------------------- helpers
+
+  function esc(value){
+    return String(value == null ? "" : value).replace(/[&<>"']/g, function(ch){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[ch];
+    });
+  }
+
+  function idNum(id){
+    var parts = String(id).split("-");
+    var n = parseInt(parts[1], 10);
+    return isNaN(n) ? 0 : n;
+  }
+
+  function byId(a, b){
+    var sa = String(a == null ? "" : a);
+    var sb = String(b == null ? "" : b);
+    if (sa !== sb) return sa < sb ? -1 : 1;
+    return 0;
+  }
+
+  function cap(word){
+    var s = String(word || "");
+    return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+  }
+
+  function truncate(text, max){
+    var s = String(text == null ? "" : text);
+    return s.length > max ? s.slice(0, max - 1) + "\u2026" : s;
+  }
+
+  function clampLines(lines, maxChars){
+    for (var i = 0; i < lines.length; i++){
+      if (lines[i].length > maxChars){
+        lines[i] = lines[i].slice(0, maxChars - 1) + "\u2026";
+      }
+    }
+    return lines;
+  }
+
+  function wrapRef(ref, maxChars, maxLines){
+    var rest = String(ref == null ? "" : ref);
+    var lines = [];
+    while (rest.length && lines.length < maxLines){
+      if (rest.length <= maxChars){
+        lines.push(rest);
+        rest = "";
+        break;
+      }
+      var windowText = rest.slice(0, Math.min(rest.length, maxChars + 1));
+      var cut = Math.max(
+        windowText.lastIndexOf("/"),
+        windowText.lastIndexOf("-"),
+        windowText.lastIndexOf(" ")
+      );
+      if (cut < Math.floor(maxChars * 0.5)) cut = maxChars;
+      else cut = Math.min(cut + 1, maxChars);
+      lines.push(rest.slice(0, cut));
+      rest = rest.slice(cut);
+    }
+    if (rest.length && lines.length){
+      var last = lines[lines.length - 1];
+      if (last.length >= maxChars) last = last.slice(0, maxChars - 1);
+      lines[lines.length - 1] = last.replace(/\s+$/, "") + "\u2026";
+    }
+    return clampLines(lines.length ? lines : [""], maxChars);
+  }
+
+  function wrapText(text, maxChars, maxLines){
+    var words = String(text == null ? "" : text).split(/\s+/).filter(Boolean);
+    var lines = [];
+    var i = 0;
+    while (i < words.length && lines.length < maxLines){
+      var line = words[i++];
+      while (i < words.length && (line + " " + words[i]).length <= maxChars){
+        line += " " + words[i++];
+      }
+      lines.push(line);
+    }
+    if (i < words.length && lines.length){
+      var last = lines[lines.length - 1];
+      if (last.length > maxChars - 1) last = last.slice(0, maxChars - 1).replace(/\s+$/, "");
+      lines[lines.length - 1] = last + "\u2026";
+    }
+    return clampLines(lines.length ? lines : [""], maxChars);
+  }
+
+  function relativeTime(millis){
+    var seconds = Math.max(0, Math.floor((Date.now() - millis) / 1000));
+    if (seconds < 5) return "just now";
+    if (seconds < 60) return seconds + "s ago";
+    var minutes = Math.floor(seconds / 60);
+    if (minutes < 60) return minutes + " min ago";
+    var hours = Math.floor(minutes / 60);
+    if (hours < 24) return hours + " h ago";
+    return Math.floor(hours / 24) + " d ago";
+  }
+
+  function fmtTime(iso){
+    var t = Date.parse(iso);
+    if (isNaN(t)) return String(iso || "");
+    try {
+      return new Date(t).toLocaleString(undefined, {dateStyle:"medium", timeStyle:"short"});
+    } catch (err) {
+      return new Date(t).toLocaleString();
+    }
+  }
+
+  function setError(message){
+    if (message){
+      errorLine.textContent = message;
+      errorLine.hidden = false;
+    } else {
+      errorLine.textContent = "";
+      errorLine.hidden = true;
+    }
+  }
+
+  function updateMeta(data){
+    var latest = 0;
+    for (var i = 0; i < data.memories.length; i++){
+      var t = Date.parse(data.memories[i].updated_at);
+      if (!isNaN(t) && t > latest) latest = t;
+    }
+    if (!latest) latest = Date.now();
+    updatedEl.textContent = "updated " + relativeTime(latest);
+  }
+
+  // ------------------------------------------------------------ legend
+
+  function miniGlyph(state){
+    var w = 30, h = 16;
+    var body = '<rect x="1" y="2" width="26" height="12" fill="' + PAPER + '" stroke="' + INK + '" stroke-width="1.4"></rect>';
+    var extra = "";
+    if (state === "assumption"){
+      body = '<rect x="1" y="2" width="26" height="12" fill="' + PAPER + '" stroke="' + GRAPHITE_LINE + '" stroke-width="1" stroke-dasharray="4 3"></rect>';
+    } else if (state === "verifiable"){
+      extra = '<circle cx="1" cy="2" r="2.4" fill="' + PAPER + '" stroke="' + INK + '" stroke-width="1.2"></circle>';
+    } else if (state === "created"){
+      body = '<rect x="1" y="2" width="26" height="12" fill="' + PAPER + '" stroke="' + INK + '" stroke-width="1.4"></rect>' +
+             '<rect x="1" y="2" width="26" height="12" fill="url(#hatch)" stroke="none"></rect>';
+    } else if (state === "derived"){
+      body = '<rect x="1" y="2" width="26" height="12" fill="' + PAPER + '" stroke="' + INK + '" stroke-width="1.4"></rect>' +
+             '<rect x="3.5" y="4.5" width="21" height="7" fill="none" stroke="' + INK + '" stroke-width="1"></rect>';
+    } else if (state === "superseded"){
+      body = '<g opacity="0.55"><rect x="1" y="2" width="26" height="12" fill="' + PAPER + '" stroke="' + GRAPHITE_LINE + '" stroke-width="1.4"></rect></g>' +
+             '<path d="M4 8 L13 6.6 L21 9.2 L27 7.8" fill="none" stroke="' + RED + '" stroke-width="1.2"></path>';
+    }
+    return '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" aria-hidden="true">' + body + extra + '</svg>';
+  }
+
+  function buildLegend(){
+    var items = [
+      ["established", "Established"],
+      ["assumption", "Assumption"],
+      ["verifiable", "Verifiable"],
+      ["created", "Created"],
+      ["derived", "Derived"],
+      ["superseded", "Superseded"]
+    ];
+    legend.innerHTML = items.map(function(item){
+      return '<span class="legend-item">' + miniGlyph(item[0]) + '<span>' + item[1] + '</span></span>';
+    }).join("");
+  }
+
+  // ------------------------------------------------------------- layout
+
+  function derivedSources(data){
+    var map = {};
+    for (var i = 0; i < data.edges.length; i++){
+      var edge = data.edges[i];
+      if (edge.type !== "DERIVED_FROM") continue;
+      if (!map[edge.from]) map[edge.from] = [];
+      map[edge.from].push(edge.to);
+    }
+    return map;
+  }
+
+  function supersederMap(data){
+    var map = {};
+    for (var i = 0; i < data.edges.length; i++){
+      var edge = data.edges[i];
+      if (edge.type === "SUPERSEDES") map[edge.to] = edge.from;
+    }
+    return map;
+  }
+
+  function groupEvidence(data){
+    var groups = [];
+    var byKey = {};
+    var memberToGroup = {};
+    data.evidence.forEach(function(item){
+      var key = String(item.kind) + "\u0000" + String(item.ref);
+      var group = byKey[key];
+      if (!group){
+        group = {id:item.id, kind:item.kind, ref:item.ref, ids:[], items:[]};
+        byKey[key] = group;
+        groups.push(group);
+      }
+      group.ids.push(item.id);
+      group.items.push(item);
+      memberToGroup[item.id] = group.id;
+    });
+    groups.sort(function(a, b){
+      var byRef = byId(a.ref, b.ref);
+      return byRef !== 0 ? byRef : (idNum(a.id) - idNum(b.id));
+    });
+    return {groups:groups, memberToGroup:memberToGroup};
+  }
+
+  function mergeEdges(data, memberToGroup){
+    var seen = {};
+    var out = [];
+    data.edges.forEach(function(edge){
+      var from = memberToGroup[edge.from] || edge.from;
+      var to = memberToGroup[edge.to] || edge.to;
+      if (from === to) return;
+      var key = edge.type + "\u0000" + from + "\u0000" + to;
+      if (seen[key]) return;
+      seen[key] = true;
+      var copy = {type:edge.type, from:from, to:to};
+      if (edge.reason != null) copy.reason = edge.reason;
+      out.push(copy);
+    });
+    return out;
+  }
+
+  function evidenceLabel(group){
+    var count = group.ids.length;
+    var suffix = count > 1 ? ", " + count + " times" : "";
+    var lines = wrapRef(group.ref, 25, 2);
+    var suffixLine = -1;
+    var suffixOwn = false;
+    if (suffix){
+      var last = lines[lines.length - 1];
+      if (last.length + suffix.length <= 26){
+        suffixLine = lines.length - 1;
+      } else {
+        lines.push(suffix.replace(/^,\s*/, ""));
+        suffixLine = lines.length - 1;
+        suffixOwn = true;
+      }
+    }
+    return {lines:lines, suffix:suffix, suffixLine:suffixLine, suffixOwn:suffixOwn};
+  }
+
+  function orderColumn(nodes, supersederOf){
+    var nodeById = {};
+    nodes.forEach(function(node){ nodeById[node.id] = node; });
+    var moved = {};
+    Object.keys(supersederOf).forEach(function(oldId){
+      if (nodeById[supersederOf[oldId]]) moved[supersederOf[oldId]] = true;
+    });
+    var placed = {};
+    var result = [];
+    nodes.forEach(function(node){
+      if (moved[node.id] || placed[node.id]) return;
+      result.push(node);
+      placed[node.id] = true;
+      var next = supersederOf[node.id];
+      if (next && nodeById[next] && !placed[next]){
+        result.push(nodeById[next]);
+        placed[next] = true;
+      }
+    });
+    nodes.forEach(function(node){
+      if (!placed[node.id]){
+        result.push(node);
+        placed[node.id] = true;
+      }
+    });
+    return result;
+  }
+
+  function computeLayout(data){
+    var grouped = groupEvidence(data);
+    var sources = derivedSources(data);
+    var supersederOf = supersederMap(data);
+
+    var memories = data.memories.map(function(memory){
+      var lines = wrapText(memory.text, 30, 3);
+      var extra = memory.seen > 1 ? 16 : 0;
+      return {
+        kind:"memory", id:memory.id, data:memory, lines:lines,
+        w:MEM_W, h:18 + lines.length * LINE_H + extra, x:0, y:0
+      };
+    });
+    memories.sort(function(a, b){
+      var sa = a.data.subject == null ? "" : String(a.data.subject);
+      var sb = b.data.subject == null ? "" : String(b.data.subject);
+      if (sa !== sb) return byId(sa, sb);
+      return idNum(a.id) - idNum(b.id);
+    });
+
+    var evidence = grouped.groups.map(function(group){
+      var label = evidenceLabel(group);
+      return {
+        kind:"evidence", id:group.id, data:group, group:group, label:label,
+        lines:label.lines,
+        w:EVID_W, h:Math.max(24, 6 + label.lines.length * 14), x:0, y:0
+      };
+    });
+
+    var checks = data.checks.map(function(item){
+      return {kind:"check", id:item.id, data:item, w:CHECK_SIZE, h:CHECK_SIZE, x:0, y:0};
+    });
+    checks.sort(function(a, b){ return idNum(a.id) - idNum(b.id); });
+
+    var depth = {};
+    var visiting = {};
+    function depthOf(id){
+      if (Object.prototype.hasOwnProperty.call(depth, id)) return depth[id];
+      if (visiting[id]) return 0;
+      var srcs = sources[id];
+      if (!srcs || !srcs.length){ var own = data.memories.find(function(m){ return m.id === id; }); return (own && own.state === "derived") ? 1 : 0; }
+      visiting[id] = true;
+      var d = 0;
+      for (var i = 0; i < srcs.length; i++){
+        d = Math.max(d, depthOf(srcs[i]) + 1);
+      }
+      delete visiting[id];
+      depth[id] = d;
+      return d;
+    }
+
+    var base = [];
+    var derived = {};
+    var maxDepth = 0;
+    memories.forEach(function(node){
+      // A derived memory always belongs in a derived column, even when its
+      // source is missing from the store (no DERIVED_FROM edge to walk).
+      if (!sources[node.id] && node.data.state !== "derived") {
+        base.push(node);
+        return;
+      }
+      var d = depthOf(node.id);
+      if (d < 1) d = 1;
+      if (!derived[d]) derived[d] = [];
+      derived[d].push(node);
+      if (d > maxDepth) maxDepth = d;
+    });
+
+    var memoryById = {};
+    memories.forEach(function(node){ memoryById[node.id] = node; });
+
+    var citesByCheck = {};
+    data.edges.forEach(function(edge){
+      if (edge.type !== "CITES") return;
+      if (!citesByCheck[edge.from]) citesByCheck[edge.from] = [];
+      citesByCheck[edge.from].push(edge.to);
+    });
+    var checksByAnchor = {};
+    checks.forEach(function(node){
+      var cited = citesByCheck[node.id] || [];
+      node.anchorId = cited.length ? cited[0] : null;
+      if (!node.anchorId) return;
+      if (!checksByAnchor[node.anchorId]) checksByAnchor[node.anchorId] = [];
+      checksByAnchor[node.anchorId].push(node);
+    });
+    Object.keys(checksByAnchor).forEach(function(id){
+      checksByAnchor[id].sort(function(a, b){ return idNum(a.id) - idNum(b.id); });
+    });
+
+    var cols = [];
+    var x = LEFT;
+    function addColumn(caption, nodes, width){
+      cols.push({caption:caption, nodes:nodes, width:width, x:x, bottom:TOP});
+      x += width + COL_GAP;
+      return cols[cols.length - 1];
+    }
+
+    var evidenceCol = addColumn("Evidence", evidence, EVID_W);
+    var memoriesCol = addColumn("Memories", [], MEM_W);
+    var checksCol = addColumn("Checks", checks, CHECK_COL_W);
+    var derivedCols = [];
+    for (var d = 1; d <= maxDepth; d++){
+      derivedCols.push(addColumn("Derived", [], MEM_W));
+    }
+
+    var y = TOP;
+    evidence.forEach(function(node){
+      node.x = evidenceCol.x;
+      node.y = y;
+      y += node.h + NODE_GAP;
+    });
+
+    var baseNodes = orderColumn(base, supersederOf);
+    memoriesCol.nodes = baseNodes;
+    y = TOP;
+    baseNodes.forEach(function(node, index){
+      node.x = memoriesCol.x;
+      node.y = y;
+      memoryById[node.id] = node;
+      var anchored = checksByAnchor[node.id] || [];
+      var rowH = node.h;
+      if (anchored.length){
+        rowH = Math.max(rowH, (anchored.length - 1) * CHECK_STEP + CHECK_SIZE);
+      }
+      var next = baseNodes[index + 1];
+      var pair = next && supersederOf[node.id] === next.id;
+      y += rowH + (pair ? PAIR_GAP : NODE_GAP);
+    });
+
+    function slotFree(placed, candidate, h){
+      for (var i = 0; i < placed.length; i++){
+        var other = placed[i];
+        if (candidate < other.y + other.h + NODE_GAP &&
+            candidate + h + NODE_GAP > other.y) return false;
+      }
+      return true;
+    }
+
+    function nextFree(placed, candidate, h){
+      var result = candidate;
+      var guard = 0;
+      while (guard++ < 200){
+        var moved = false;
+        for (var i = 0; i < placed.length; i++){
+          var other = placed[i];
+          if (result < other.y + other.h + NODE_GAP &&
+              result + h + NODE_GAP > other.y){
+            result = other.y + other.h + NODE_GAP;
+            moved = true;
+          }
+        }
+        if (!moved) break;
+      }
+      return result;
+    }
+
+    for (var level = 1; level <= maxDepth; level++){
+      var derivedCol = derivedCols[level - 1];
+      var derivedNodes = orderColumn(derived[level] || [], supersederOf);
+      derivedCol.nodes = derivedNodes;
+      var placed = [];
+      var prev = null;
+      derivedNodes.forEach(function(node){
+        var desired = null;
+        var srcs = sources[node.id] || [];
+        for (var i = 0; i < srcs.length; i++){
+          var source = memoryById[srcs[i]];
+          if (source && (desired === null || source.y < desired)) desired = source.y;
+        }
+        if (desired === null) desired = TOP;
+        if (prev && supersederOf[prev.id] === node.id){
+          desired = prev.y + prev.h + PAIR_GAP;
+        }
+        node.x = derivedCol.x;
+        node.y = slotFree(placed, desired, node.h)
+          ? desired
+          : nextFree(placed, desired, node.h);
+        placed.push(node);
+        memoryById[node.id] = node;
+        prev = node;
+      });
+    }
+
+    var seenAnchor = {};
+    checks.forEach(function(node){
+      var anchor = node.anchorId ? memoryById[node.anchorId] : null;
+      var index = 0;
+      if (node.anchorId){
+        index = seenAnchor[node.anchorId] || 0;
+        seenAnchor[node.anchorId] = index + 1;
+      }
+      node.x = checksCol.x;
+      node.y = anchor ? anchor.y + index * CHECK_STEP : TOP + index * CHECK_STEP;
+    });
+    checks.sort(function(a, b){
+      if (a.y !== b.y) return a.y - b.y;
+      return idNum(a.id) - idNum(b.id);
+    });
+    var prevBottom = null;
+    checks.forEach(function(node){
+      if (prevBottom !== null){
+        var minY = prevBottom + (CHECK_STEP - CHECK_SIZE);
+        if (node.y < minY) node.y = minY;
+      }
+      prevBottom = node.y + node.h;
+    });
+
+    var byIdMap = {};
+    cols.forEach(function(col){
+      col.nodes.forEach(function(node){
+        byIdMap[node.id] = node;
+        if (node.kind === "evidence" && node.group){
+          node.group.ids.forEach(function(memberId){ byIdMap[memberId] = node; });
+        }
+      });
+    });
+
+    var maxBottom = TOP;
+    var right = LEFT;
+    cols.forEach(function(col){
+      var bottom = TOP;
+      col.nodes.forEach(function(node){
+        if (node.y + node.h > bottom) bottom = node.y + node.h;
+      });
+      col.bottom = bottom;
+      if (bottom > maxBottom) maxBottom = bottom;
+      var edge = col.x + Math.max(col.width, col.caption === "Checks" ? 58 : 0);
+      if (edge > right) right = edge;
+    });
+
+    return {
+      cols:cols,
+      byId:byIdMap,
+      width:right + 48,
+      height:Math.max(260, maxBottom + 48),
+      supersederOf:supersederOf,
+      edges:mergeEdges(data, grouped.memberToGroup)
+    };
+  }
+
+  // ------------------------------------------------------------- drawing
+
+  function cubicAt(ax, ay, bx, by, cx, cy, dx, dy, t){
+    var mt = 1 - t;
+    var a = mt * mt * mt;
+    var b = 3 * mt * mt * t;
+    var c = 3 * mt * t * t;
+    var d = t * t * t;
+    return {
+      x:a * ax + b * bx + c * cx + d * dx,
+      y:a * ay + b * by + c * cy + d * dy
+    };
+  }
+
+  function pathHits(ax, ay, bx, by, cx, cy, dx, dy, obstacles){
+    if (!obstacles.length) return false;
+    for (var step = 1; step < 20; step++){
+      var point = cubicAt(ax, ay, bx, by, cx, cy, dx, dy, step / 20);
+      for (var i = 0; i < obstacles.length; i++){
+        var box = obstacles[i];
+        if (point.x > box.x - 3 && point.x < box.x + box.w + 3 &&
+            point.y > box.y - 3 && point.y < box.y + box.h + 3) return true;
+      }
+    }
+    return false;
+  }
+
+  function edgePath(from, to, obstacles){
+    var fcx = from.x + from.w / 2;
+    var tcx = to.x + to.w / 2;
+    var fcy = from.y + from.h / 2;
+    var tcy = to.y + to.h / 2;
+    if (Math.abs(fcx - tcx) < 1){
+      var bx = from.x - 2;
+      var bend = 46;
+      return {
+        d:"M " + bx + " " + fcy + " C " + (bx - bend) + " " + fcy + ", " +
+          (bx - bend) + " " + tcy + ", " + bx + " " + tcy,
+        marker:true
+      };
+    }
+    var sx, ex;
+    if (tcx > fcx){ sx = from.x + from.w; ex = to.x; }
+    else { sx = from.x; ex = to.x + to.w; }
+    var dx = ex - sx;
+    var c1 = sx + dx * 0.5;
+    var c2 = ex - dx * 0.5;
+    var offsets = [0, -28, 28, -52, 52, -78, 78, -110, 110, -150, 150];
+    var fallback = null;
+    for (var i = 0; i < offsets.length; i++){
+      var c1y = fcy + offsets[i];
+      var c2y = tcy + offsets[i];
+      var path = "M " + sx + " " + fcy + " C " + c1 + " " + c1y + ", " +
+        c2 + " " + c2y + ", " + ex + " " + tcy;
+      if (!pathHits(sx, fcy, c1, c1y, c2, c2y, ex, tcy, obstacles)){
+        return {d:path, marker:false};
+      }
+      if (fallback === null) fallback = path;
+    }
+    return {d:fallback, marker:false};
+  }
+
+  function focusRing(node){
+    return '<rect class="focus-ring" x="' + (node.x - 4) + '" y="' + (node.y - 4) +
+      '" width="' + (node.w + 8) + '" height="' + (node.h + 8) +
+      '" rx="2" fill="none" stroke="' + INK + '" stroke-width="1.2"></rect>';
+  }
+
+  function memoryMarkup(node, ctx){
+    var m = node.data;
+    var state = m.state;
+    var force = ctx.forceInk && !!ctx.ungrounding[m.id];
+    var ungrounded = state === "assumption" || !m.grounded;
+    var strokeCol = ungrounded ? GRAPHITE_LINE : INK;
+    var textCol = ungrounded ? GRAPHITE : INK;
+    if (force){ strokeCol = INK; textCol = INK; }
+    if (m.superseded && !force){
+      strokeCol = GRAPHITE_LINE;
+      textCol = GRAPHITE;
+    }
+
+    var x = node.x, y = node.y, w = node.w;
+    var rectH = 18 + node.lines.length * LINE_H;
+    var body = "";
+
+    if (state === "created"){
+      body += '<rect class="node-stroke" x="' + x + '" y="' + y + '" width="' + w +
+        '" height="' + rectH + '" fill="' + PAPER + '" stroke="' + strokeCol + '" stroke-width="1.5"></rect>';
+      body += '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + rectH +
+        '" fill="url(#hatch)" stroke="none"></rect>';
+    } else if (state === "derived"){
+      body += '<rect class="node-stroke" x="' + x + '" y="' + y + '" width="' + w +
+        '" height="' + rectH + '" fill="' + PAPER + '" stroke="' + strokeCol + '" stroke-width="1.5"></rect>';
+      body += '<rect class="node-stroke" x="' + (x + 3) + '" y="' + (y + 3) + '" width="' + (w - 6) +
+        '" height="' + (rectH - 6) + '" fill="none" stroke="' + strokeCol + '" stroke-width="1"></rect>';
+    } else if (state === "assumption"){
+      body += '<rect class="node-stroke" x="' + x + '" y="' + y + '" width="' + w +
+        '" height="' + rectH + '" fill="' + PAPER + '" stroke="' + strokeCol +
+        '" stroke-width="1" stroke-dasharray="4 3"></rect>';
+    } else {
+      body += '<rect class="node-stroke" x="' + x + '" y="' + y + '" width="' + w +
+        '" height="' + rectH + '" fill="' + PAPER + '" stroke="' + strokeCol + '" stroke-width="1.5"></rect>';
+      if (state === "verifiable"){
+        body += '<circle class="node-stroke" cx="' + x + '" cy="' + y + '" r="4" fill="' + PAPER +
+          '" stroke="' + strokeCol + '" stroke-width="1.5"></circle>';
+      }
+    }
+
+    for (var i = 0; i < node.lines.length; i++){
+      body += '<text class="node-text" x="' + (x + 12) + '" y="' + (y + 22 + i * LINE_H) +
+        '" fill="' + textCol + '">' + esc(node.lines[i]) + '</text>';
+    }
+
+    if (m.seen > 1){
+      var count = Math.min(m.seen, 10);
+      var extra = m.seen > 10 ? 20 : 0;
+      var tickY = y + rectH + 8;
+      var startX = x + w - 12 - extra - count * 5;
+      for (var t = 0; t < count; t++){
+        var tx = startX + t * 5;
+        body += '<path class="tally" d="M ' + tx + ' ' + tickY + ' L ' + tx + ' ' + (tickY + 7) + '"></path>';
+      }
+      if (m.seen > 10){
+        body += '<text class="evidence-ref" x="' + (startX + count * 5 + 3) + '" y="' + (tickY + 7) +
+          '" fill="' + GRAPHITE + '">+' + (m.seen - 10) + '</text>';
+      }
+    }
+
+    var sup = !!ctx.superseded[m.id];
+    var bodyGroup = '<g class="node-body"' + (m.superseded ? ' opacity="0.55"' : '') + '>' + body + '</g>';
+
+    var strike = "";
+    if (m.superseded){
+      var strikeY = y + 9 + (node.lines.length * LINE_H) / 2 + 3;
+      var x1 = x + 10, x2 = x + w - 10;
+      var q1 = x1 + (x2 - x1) * 0.33;
+      var q2 = x1 + (x2 - x1) * 0.66;
+      var path = "M " + x1 + " " + strikeY + " L " + q1 + " " + (strikeY - 1.5) +
+        " L " + q2 + " " + (strikeY + 1.5) + " L " + x2 + " " + (strikeY - 0.5);
+      strike = '<path class="strike" d="' + path + '"' +
+        (sup && !reducedMotion
+          ? ' data-animate="1" stroke-dasharray="2000 2000" stroke-dashoffset="2000"'
+          : '') + '></path>';
+    }
+
+    var classes = "node memory";
+    if (ctx.appeared[m.id]) classes += " appeared";
+    if (ctx.ungrounding[m.id]) classes += " ungrounding";
+    var aria = m.id + ", " + state + (m.grounded ? ", grounded" : ", not grounded") + ": " + m.text;
+
+    return '<g class="' + classes + '" data-kind="memory" data-id="' + esc(m.id) +
+      '" tabindex="0" role="button" aria-label="' + esc(aria) + '">' +
+      focusRing(node) + bodyGroup + strike + '</g>';
+  }
+
+  function evidenceMarkup(node, ctx){
+    var group = node.group;
+    var count = group.ids.length;
+    var generated = group.kind === "generated";
+    var glyphCol = generated ? GRAPHITE_LINE : INK;
+    var textCol = generated ? GRAPHITE : INK;
+    var x = node.x, y = node.y;
+    var label = node.label;
+    var dash = generated ? ' stroke-dasharray="2 2"' : "";
+    var classes = "node evidence" + (ctx.appeared[group.id] ? " appeared" : "");
+    var aria = "Evidence, " + group.kind + ", " + group.ref +
+      (count > 1 ? ", " + count + " times" : "");
+    var text = "";
+    label.lines.forEach(function(line, index){
+      var content = esc(line);
+      if (index === label.suffixLine && label.suffix){
+        content = label.suffixOwn
+          ? '<tspan fill="' + GRAPHITE + '">' + esc(line) + '</tspan>'
+          : esc(line) + '<tspan fill="' + GRAPHITE + '">' + esc(label.suffix) + '</tspan>';
+      }
+      text += '<text class="evidence-ref" x="' + (x + 23) + '" y="' + (y + 15 + index * 14) +
+        '" fill="' + textCol + '">' + content + '</text>';
+    });
+    return '<g class="' + classes + '" data-kind="evidence" data-id="' + esc(group.id) +
+      '" tabindex="0" role="button" aria-label="' + esc(aria) + '">' +
+      focusRing(node) +
+      '<path class="glyph" d="M ' + x + ' ' + y + ' h 10 l 6 6 v 14 h -16 z" fill="none" stroke="' +
+        glyphCol + '" stroke-width="1"' + dash + '></path>' +
+      '<path class="glyph" d="M ' + (x + 10) + ' ' + y + ' v 6 h 6" fill="none" stroke="' +
+        glyphCol + '" stroke-width="1"' + dash + '></path>' +
+      text +
+      '</g>';
+  }
+
+  function checkLetter(verdict){
+    if (verdict === "SUPPORTED") return "S";
+    if (verdict === "CONTRADICTED") return "C";
+    if (verdict === "UNGROUNDED") return "U";
+    return "?";
+  }
+
+  function checkMarkup(node, ctx){
+    var item = node.data;
+    var contradicted = item.verdict === "CONTRADICTED";
+    var col = contradicted ? RED : INK;
+    var value = item.value == null ? "" : truncate(item.value, 24);
+    var classes = "node check" + (ctx.appeared[item.id] ? " appeared" : "");
+    var aria = "Check " + item.id + ", " + item.verdict;
+    return '<g class="' + classes + '" data-kind="check" data-id="' + esc(item.id) +
+      '" tabindex="0" role="button" aria-label="' + esc(aria) + '">' +
+      focusRing(node) +
+      '<rect class="node-stroke" x="' + node.x + '" y="' + node.y + '" width="' + node.w +
+        '" height="' + node.h + '" fill="' + PAPER + '" stroke="' + col + '" stroke-width="1.2"></rect>' +
+      '<text class="check-letter" x="' + (node.x + node.w / 2) + '" y="' + (node.y + 13) +
+        '" text-anchor="middle" fill="' + col + '">' + checkLetter(item.verdict) + '</text>' +
+      (value ? '<text class="check-value" x="' + (node.x + node.w + 7) + '" y="' + (node.y + 13) +
+        '" fill="' + col + '">' + esc(value) + '</text>' : '') +
+      '</g>';
+  }
+
+  function buildSvg(data, layout, ctx){
+    var out = [];
+
+    layout.cols.forEach(function(col){
+      var ruleX = col.x - 18;
+      out.push('<line x1="' + ruleX + '" y1="30" x2="' + ruleX + '" y2="' + (layout.height - 24) +
+        '" stroke="' + RULE + '" stroke-width="1"></line>');
+      out.push('<text class="caption" x="' + col.x + '" y="18">' + esc(col.caption) + '</text>');
+    });
+
+    if (!data.memories.length && !data.evidence.length && !data.checks.length){
+      var memoriesCol = layout.cols[1] || layout.cols[0];
+      out.push('<text class="caption" x="' + memoriesCol.x + '" y="' + (TOP + 8) +
+        '">No memories yet.</text>');
+    }
+
+    var allNodes = [];
+    layout.cols.forEach(function(col){
+      col.nodes.forEach(function(node){ allNodes.push(node); });
+    });
+
+    out.push('<g class="edges">');
+    (layout.edges || data.edges).forEach(function(edge){
+      var from = layout.byId[edge.from];
+      var to = layout.byId[edge.to];
+      if (!from || !to) return;
+      var obstacles = [];
+      allNodes.forEach(function(node){
+        if (node === from || node === to) return;
+        obstacles.push({x:node.x, y:node.y, w:node.w, h:node.h});
+      });
+      var path = edgePath(from, to, obstacles);
+      var marker = edge.type === "SUPERSEDES";
+      out.push('<path class="edge ' + edge.type + '" data-from="' + esc(edge.from) +
+        '" data-to="' + esc(edge.to) + '" d="' + path.d + '"' +
+        (marker ? ' marker-end="url(#arrow-red)"' : '') + '></path>');
+    });
+    out.push('</g>');
+
+    out.push('<g class="nodes">');
+    layout.cols.forEach(function(col){
+      col.nodes.forEach(function(node){
+        if (node.kind === "memory") out.push(memoryMarkup(node, ctx));
+        else if (node.kind === "evidence") out.push(evidenceMarkup(node, ctx));
+        else out.push(checkMarkup(node, ctx));
+      });
+    });
+    out.push('</g>');
+
+    return out.join("");
+  }
+
+  // -------------------------------------------------------------- detail
+
+  function findMemory(id){
+    if (!graph) return null;
+    for (var i = 0; i < graph.memories.length; i++){
+      if (graph.memories[i].id === id) return graph.memories[i];
+    }
+    return null;
+  }
+
+  function findEvidenceGroup(id){
+    if (!graph) return null;
+    var grouped = groupEvidence(graph);
+    var groupId = grouped.memberToGroup[id];
+    if (!groupId) return null;
+    for (var i = 0; i < grouped.groups.length; i++){
+      if (grouped.groups[i].id === groupId) return grouped.groups[i];
+    }
+    return null;
+  }
+
+  function findCheck(id){
+    if (!graph) return null;
+    for (var i = 0; i < graph.checks.length; i++){
+      if (graph.checks[i].id === id) return graph.checks[i];
+    }
+    return null;
+  }
+
+  function memoryLinks(ids){
+    if (!ids.length) return '<p class="muted">None.</p>';
+    return '<ul class="link-list">' + ids.map(function(id){
+      var memory = findMemory(id);
+      var label = memory ? id + " " + truncate(memory.text, 60) : id;
+      return '<li><a href="#" class="link" data-select data-kind="memory" data-id="' + esc(id) +
+        '">' + esc(label) + '</a></li>';
+    }).join("") + '</ul>';
+  }
+
+  function stateLine(memory){
+    var superseder = null;
+    if (graph){
+      for (var i = 0; i < graph.edges.length; i++){
+        var edge = graph.edges[i];
+        if (edge.type === "SUPERSEDES" && edge.to === memory.id){ superseder = edge.from; break; }
+      }
+    }
+    if (memory.superseded){
+      return cap(memory.state) + ", superseded, not grounded: replaced by " + (superseder || "a newer memory");
+    }
+    if (memory.grounded) return cap(memory.state) + ", grounded";
+    if (memory.state === "assumption") return "Assumption, not grounded: no supporting evidence";
+    if (memory.state === "derived") return "Derived, not grounded: a source is not grounded";
+    return cap(memory.state) + ", not grounded: no supporting evidence";
+  }
+
+  function memoryPanel(memory){
+    var html = [];
+    html.push('<div class="panel-top"><span class="panel-kind">Memory</span>' +
+      '<button class="close" type="button" data-close>Close</button></div>');
+    html.push('<p class="memory-text">' + esc(memory.text) + '</p>');
+    html.push('<p class="state-line">' + esc(stateLine(memory)) + '</p>');
+
+    if (memory.subject != null){
+      html.push('<p class="key-line"><span class="key-label">Key</span>' +
+        esc(memory.subject) + " / " + esc(memory.predicate) + " / " + esc(memory.value) + '</p>');
+    }
+
+    var evidenceIds = [];
+    var sourceIds = [];
+    var dependentIds = [];
+    graph.edges.forEach(function(edge){
+      if ((edge.type === "SUPPORTED_BY" || edge.type === "REFUTED_BY") && edge.from === memory.id){
+        if (evidenceIds.indexOf(edge.to) < 0) evidenceIds.push(edge.to);
+      }
+      if (edge.type === "DERIVED_FROM" && edge.from === memory.id) sourceIds.push(edge.to);
+      if (edge.type === "DERIVED_FROM" && edge.to === memory.id) dependentIds.push(edge.from);
+    });
+
+    html.push('<h3>Evidence</h3>');
+    if (!evidenceIds.length){
+      html.push('<p class="muted">No evidence.</p>');
+    } else {
+      html.push('<ul class="evidence-list">');
+      graph.evidence.forEach(function(item){
+        if (evidenceIds.indexOf(item.id) < 0) return;
+        html.push('<li><a href="#" class="link" data-select data-kind="evidence" data-id="' +
+          esc(item.id) + '">' + esc(item.ref) + '</a>' +
+          '<span class="ev-kind">' + esc(item.kind) + '</span>' +
+          (item.excerpt ? '<p class="excerpt">' + esc(item.excerpt) + '</p>' : '') +
+          '</li>');
+      });
+      html.push('</ul>');
+    }
+
+    html.push('<h3>Sources</h3>' + memoryLinks(sourceIds));
+    html.push('<h3>Dependents</h3>' + memoryLinks(dependentIds));
+
+    html.push('<h3>History</h3>');
+    var history = (graph.transitions && graph.transitions[memory.id]) || [];
+    if (!history.length){
+      html.push('<p class="muted">No transitions.</p>');
+    } else {
+      html.push('<ol class="history">');
+      history.forEach(function(step){
+        html.push('<li><span class="transition">' + esc(step.from_state) + " to " +
+          esc(step.to_state) + '</span><span class="reason">' + esc(step.reason) +
+          '</span><time>' + esc(fmtTime(step.at)) + '</time></li>');
+      });
+      html.push('</ol>');
+    }
+
+    return html.join("");
+  }
+
+  function evidencePanel(group){
+    var count = group.ids.length;
+    var html = '<div class="panel-top"><span class="panel-kind">Evidence</span>' +
+      '<button class="close" type="button" data-close>Close</button></div>' +
+      '<p class="detail-ref">' + esc(group.ref) + '</p>' +
+      '<p class="state-line">Kind: ' + esc(group.kind) +
+      (count > 1 ? '. Seen ' + count + ' times.' : '.') + '</p>';
+    var excerpts = group.items.filter(function(item){ return !!item.excerpt; });
+    if (!excerpts.length){
+      html += '<p class="muted">No excerpt.</p>';
+    } else {
+      if (count > 1) html += '<h3>Excerpts</h3>';
+      excerpts.forEach(function(item){
+        html += '<p class="excerpt">' + esc(item.excerpt) + '</p>';
+      });
+    }
+    return html;
+  }
+
+  function checkPanel(check){
+    var cited = [];
+    graph.edges.forEach(function(edge){
+      if (edge.type === "CITES" && edge.from === check.id) cited.push(edge.to);
+    });
+    var contradicted = check.verdict === "CONTRADICTED";
+    return '<div class="panel-top"><span class="panel-kind">Check</span>' +
+      '<button class="close" type="button" data-close>Close</button></div>' +
+      '<p class="verdict' + (contradicted ? ' contradicted' : '') + '">' + esc(check.verdict) + '</p>' +
+      (check.subject != null ? '<p class="key-line"><span class="key-label">Key</span>' +
+        esc(check.subject) + " / " + esc(check.predicate) + " / " + esc(check.value) + '</p>' : '') +
+      '<h3>Cited memories</h3>' + memoryLinks(cited);
+  }
+
+  function renderDetail(){
+    if (!selected){ detail.hidden = true; return; }
+    var html = null;
+    if (selected.kind === "memory"){
+      var memory = findMemory(selected.id);
+      if (memory) html = memoryPanel(memory);
+    } else if (selected.kind === "evidence"){
+      var group = findEvidenceGroup(selected.id);
+      if (group) html = evidencePanel(group);
+    } else {
+      var check = findCheck(selected.id);
+      if (check) html = checkPanel(check);
+    }
+    if (html === null){
+      selected = null;
+      detail.hidden = true;
+      return;
+    }
+    detail.innerHTML = html;
+    detail.hidden = false;
+  }
+
+  function select(kind, id){
+    selected = {kind:kind, id:id};
+    renderDetail();
+    detail.scrollTop = 0;
+  }
+
+  function closeDetail(){
+    selected = null;
+    detail.hidden = true;
+  }
+
+  // ------------------------------------------------------------- render
+
+  function highlight(id){
+    var edges = graphSvg.querySelectorAll(".edge");
+    for (var i = 0; i < edges.length; i++){
+      var edge = edges[i];
+      if (!id){
+        edge.style.opacity = "1";
+      } else {
+        var connected = edge.getAttribute("data-from") === id || edge.getAttribute("data-to") === id;
+        edge.style.opacity = connected ? "1" : "0.25";
+      }
+    }
+  }
+
+  function wireNodes(){
+    var nodes = graphSvg.querySelectorAll(".node");
+    for (var i = 0; i < nodes.length; i++){
+      (function(node){
+        node.addEventListener("mouseenter", function(){ highlight(node.getAttribute("data-id")); });
+        node.addEventListener("mouseleave", function(){ highlight(null); });
+        node.addEventListener("focus", function(){ highlight(node.getAttribute("data-id")); });
+        node.addEventListener("blur", function(){ highlight(null); });
+        node.addEventListener("click", function(){
+          select(node.getAttribute("data-kind"), node.getAttribute("data-id"));
+        });
+        node.addEventListener("keydown", function(event){
+          if (event.key === "Enter" || event.key === " "){
+            event.preventDefault();
+            select(node.getAttribute("data-kind"), node.getAttribute("data-id"));
+          }
+        });
+      })(nodes[i]);
+    }
+  }
+
+  function dependentClosure(seeds, edges){
+    var deps = {};
+    Object.keys(seeds).forEach(function(id){ deps[id] = true; });
+    var changed = true;
+    while (changed){
+      changed = false;
+      edges.forEach(function(edge){
+        if (edge.type === "DERIVED_FROM" && deps[edge.to] && !deps[edge.from]){
+          deps[edge.from] = true;
+          changed = true;
+        }
+      });
+    }
+    return deps;
+  }
+
+  function render(previous){
+    var scrollTop = scroll.scrollTop;
+    var scrollLeft = scroll.scrollLeft;
+
+    var appeared = {};
+    var newlySuperseded = {};
+    var ungrounding = {};
+    var prevById = {};
+
+    if (previous){
+      previous.memories.forEach(function(memory){ prevById[memory.id] = memory; });
+      graph.memories.forEach(function(memory){
+        var before = prevById[memory.id];
+        if (!before){
+          appeared[memory.id] = true;
+          return;
+        }
+        if (!before.superseded && memory.superseded) newlySuperseded[memory.id] = true;
+      });
+      var deps = dependentClosure(newlySuperseded, graph.edges);
+      graph.memories.forEach(function(memory){
+        var before = prevById[memory.id];
+        if (!before) return;
+        if (newlySuperseded[memory.id]) return;
+        if (before.grounded && !memory.grounded && deps[memory.id]) ungrounding[memory.id] = true;
+      });
+    }
+
+    var layout = computeLayout(graph);
+    var ctx = {
+      appeared:appeared,
+      superseded:newlySuperseded,
+      ungrounding:reducedMotion ? {} : ungrounding,
+      forceInk:!reducedMotion
+    };
+
+    graphSvg.setAttribute("viewBox", "0 0 " + layout.width + " " + layout.height);
+    graphSvg.style.aspectRatio = layout.width + " / " + layout.height;
+    graphSvg.innerHTML = buildSvg(graph, layout, ctx);
+
+    wireNodes();
+
+    if (selected && !layout.byId[selected.id]) selected = null;
+    renderDetail();
+    highlight(null);
+
+    requestAnimationFrame(function(){
+      scroll.scrollTop = scrollTop;
+      scroll.scrollLeft = scrollLeft;
+    });
+
+    if (!reducedMotion){
+      requestAnimationFrame(function(){
+        var strikes = graphSvg.querySelectorAll('.strike[data-animate="1"]');
+        for (var i = 0; i < strikes.length; i++){
+          (function(path){
+            var length = 0;
+            try { length = path.getTotalLength(); } catch (err) { length = 0; }
+            if (!length) return;
+            path.style.strokeDasharray = length + " " + length;
+            path.style.strokeDashoffset = String(length);
+            path.getBoundingClientRect();
+            path.style.transition = "stroke-dashoffset 700ms linear";
+            path.style.strokeDashoffset = "0";
+          })(strikes[i]);
+        }
+
+        if (Object.keys(ungrounding).length){
+          setTimeout(function(){
+            var nodes = graphSvg.querySelectorAll(".node.ungrounding");
+            for (var j = 0; j < nodes.length; j++){
+              var strokes = nodes[j].querySelectorAll(".node-stroke");
+              for (var k = 0; k < strokes.length; k++){
+                strokes[k].style.transition = "stroke 400ms linear";
+                strokes[k].style.stroke = GRAPHITE_LINE;
+              }
+              var texts = nodes[j].querySelectorAll(".node-text");
+              for (var t = 0; t < texts.length; t++){
+                texts[t].style.transition = "fill 400ms linear";
+                texts[t].style.fill = GRAPHITE;
+              }
+            }
+          }, 700);
+        }
+      });
+    }
+  }
+
+  // --------------------------------------------------------------- poll
+
+  async function poll(){
+    if (polling) return;
+    polling = true;
+    try {
+      var response = await fetch("/api/graph", {cache:"no-store"});
+      if (!response.ok){
+        var message = "HTTP " + response.status;
+        try {
+          var body = await response.json();
+          if (body && body.error) message = body.error;
+        } catch (err) { /* keep the status line */ }
+        throw new Error(String(message).replace(/\s+/g, " ").trim());
+      }
+      var data = await response.json();
+      setError(null);
+      updateMeta(data);
+      if (version !== null && data.version === version) return;
+      var previous = graph;
+      graph = data;
+      version = data.version;
+      render(previous);
+    } catch (err) {
+      var text = err && err.message ? String(err.message).replace(/\s+/g, " ").trim() : "unknown error";
+      setError("Can't read the store: " + text + ". Retrying.");
+    } finally {
+      polling = false;
+    }
+  }
+
+  detail.addEventListener("click", function(event){
+    var close = event.target.closest("[data-close]");
+    if (close){ closeDetail(); return; }
+    var link = event.target.closest("a[data-select]");
+    if (link){
+      event.preventDefault();
+      select(link.getAttribute("data-kind"), link.getAttribute("data-id"));
+    }
+  });
+
+  document.addEventListener("keydown", function(event){
+    if (event.key === "Escape" && selected) closeDetail();
+  });
+
+  buildLegend();
+  poll();
+  setInterval(poll, 1500);
+  setInterval(function(){
+    if (graph) updateMeta(graph);
+  }, 1000);
+})();
+</script>
+</body>
+</html>

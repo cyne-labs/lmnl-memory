@@ -14,6 +14,7 @@ dev = ["pytest"]
 [project.scripts]
 lmnl-mcp = "lmnl.mcp_server:main"
 lmnl = "lmnl.cli:main"
+lmnl-viewer = "lmnl.viewer:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -24,3 +25,6 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = ["lmnl"]
+
+[tool.setuptools.package-data]
+lmnl = ["viewer_page.html"]

@@ -9,3 +9,5 @@ __pycache__/
 spike/_db/
 data/
 *.rl
+build/
+dist/

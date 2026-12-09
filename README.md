@@ -67,6 +67,14 @@ Inspect the graph from the read-only CLI:
 .venv\Scripts\python -m lmnl.cli --db data/demo-db explain m-1
 ```
 
+Watch the graph live in a browser (read-only, updates while the demo or an agent writes):
+
+```
+.venv\Scripts\python -m lmnl.viewer --db data/demo-db
+```
+
+Then open `http://127.0.0.1:8765/`. States are drawn as materials: established facts in solid ink, assumptions as dashed pencil, created memories hatched, derived memories with a double line, and superseded facts struck through in red pencil. Click any memory to see its evidence, sources and history.
+
 ### Use it from Claude Code
 
 `.mcp.json` registers the `lmnl` MCP server on `data/lmnl-db`, and `.claude/settings.json` registers the `Stop` hook. Open Claude Code in the repo folder and approve both. To start with the demo data:
@@ -99,6 +107,7 @@ lmnl/mcp_server.py  MCP server (5 tools)
 lmnl/gate.py        say-time contradiction scan
 lmnl/hook_stop.py   Claude Code Stop hook
 lmnl/cli.py         read-only CLI
+lmnl/viewer.py      live graph viewer (local web page)
 demo/               seed data, documents and the scripted demo
 docs/spec/          the phase specs the code was built from
 spike/probe.py      Relate capability probe
