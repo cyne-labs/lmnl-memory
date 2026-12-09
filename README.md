@@ -106,4 +106,4 @@ spike/probe.py      Relate capability probe
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+AGPL-3.0-only. See [LICENSE](LICENSE).
