@@ -1,0 +1,109 @@
+# LMNL memory
+
+A truth-first memory engine for agents, built on [Relate](https://relatedb.ai), the embedded openCypher graph database.
+
+LMNL is a general memory system: an agent can store anything and recall it later by full-text search. On top of that sits a verification layer. Every memory carries a state that says how much it can be trusted, the evidence behind it, and its full history. An agent cannot turn something it made up into a fact by saying it more often.
+
+Everything runs locally. There is no cloud service and no model inside the engine: the rules are deterministic code.
+
+## The five states
+
+| State | Meaning |
+|---|---|
+| `established` | The record supports it: at least one supporting document or observation, and nothing refuting it. |
+| `assumption` | A possibility, not a fact. |
+| `verifiable` | Needs evidence, or its evidence conflicts with it. |
+| `created` | Generated here by a model, not found anywhere. |
+| `derived` | A conclusion drawn from other memories. It is only as good as its sources. |
+
+Evidence, not the agent, decides the state. If an agent asks for `established` but its only evidence is `generated` (its own output or chat), the memory is stored as an `assumption`. Saving the same rumour five times only raises its `seen` count.
+
+A memory is a **fact** only when it is grounded: `established`, or `derived` from grounded sources, and not superseded. When a new document supersedes an old fact, everything derived from the old fact stops being grounded automatically.
+
+## What it does
+
+- **Remember and recall.** Free-text memories with full-text recall from a Relate index.
+- **Check.** Memories can be keyed (`subject`, `predicate`, `value`). `check` gives a verdict with citations: `SUPPORTED`, `CONTRADICTED`, `UNGROUNDED` or `UNKNOWN`. Each check is stored in the graph as an audit record.
+- **Conflicts are kept, not overwritten.** A new value that conflicts with a fact is stored as `verifiable`, with a note naming the conflict. A fact is replaced only by an explicit `supersedes` with a reason. The old fact stays in the graph with a `SUPERSEDES` edge.
+- **Explain.** Every memory has its evidence, sources and state transitions in the graph.
+- **MCP server.** Five tools: `remember`, `check`, `recall`, `attach_evidence` and `explain`. The agent never gets raw Cypher write access.
+- **Say-time gate.** A Claude Code `Stop` hook scans the agent's final reply before the turn ends. If the reply states a value that contradicts a grounded fact, the reply is blocked and the agent must correct it.
+
+## Graph model
+
+```
+(:Memory {id, text, state, seen, subject, predicate, value, superseded, ...})
+(:Memory)-[:SUPPORTED_BY|REFUTED_BY]->(:Evidence {kind, ref, excerpt})
+(:Memory)-[:DERIVED_FROM]->(:Memory)
+(:Memory)-[:SUPERSEDES {reason, at}]->(:Memory)
+(:Transition {seq, from_state, to_state, reason, at})-[:OF]->(:Memory)
+(:Check {id, verdict, ...})-[:CITES]->(:Memory)
+```
+
+## Quick start
+
+Requires Python 3.12+. Windows paths are shown; on macOS or Linux use `.venv/bin/`.
+
+```
+git clone https://github.com/cyne-labs/lmnl-memory
+cd lmnl-memory
+python -m venv .venv
+.venv\Scripts\pip install -e .[dev]
+.venv\Scripts\python -m pytest -q
+```
+
+Run the scripted demo. It drives the real MCP server over stdio and prints a PASS/FAIL line per step:
+
+```
+.venv\Scripts\python -m demo.seed --db data/demo-db --reset
+.venv\Scripts\python -m demo.run_demo --db data/demo-db
+```
+
+Inspect the graph from the read-only CLI:
+
+```
+.venv\Scripts\python -m lmnl.cli --db data/demo-db facts
+.venv\Scripts\python -m lmnl.cli --db data/demo-db check "payments database" is "Postgres 16"
+.venv\Scripts\python -m lmnl.cli --db data/demo-db explain m-1
+```
+
+### Use it from Claude Code
+
+`.mcp.json` registers the `lmnl` MCP server on `data/lmnl-db`, and `.claude/settings.json` registers the `Stop` hook. Open Claude Code in the repo folder and approve both. To start with the demo data:
+
+```
+.venv\Scripts\python -m demo.seed --db data/lmnl-db --reset
+```
+
+## The demo story
+
+The team's payments database is Postgres 16, according to ADR-007. In chat, someone says it moved to MySQL. The agent saves that rumour five times, asking for `established` each time. It stays an `assumption` because its only evidence is chat. `check` returns `CONTRADICTED` and cites ADR-007. Then the real migration document arrives. It supersedes the Postgres fact, and a backup procedure derived from that fact (`pg_dump`) loses its grounding. Finally, the agent drafts a reply that still says Postgres 16, and the gate blocks it.
+
+## Limits
+
+These are deliberate, and worth knowing before you rely on LMNL:
+
+- **`check` is voluntary.** The server instructions tell the agent to call it before stating facts, but an agent can skip it. The `Stop` hook is the backstop for that.
+- **The gate matches words, not meaning.** It only catches keyed subjects and values that memory already knows. It handles plurals, `db` for `database`, version numbers and a `not` directly before the value. It does not understand paraphrase or other negations. It can miss a wrong claim, and it can occasionally block a correct one.
+- **The gate runs at the end of a turn,** not while the reply is streaming, and only in Claude Code through the hook.
+- **LMNL does not stop hallucination in general.** It stops unsupported claims from being saved as fact, and it flags replies that contradict facts it holds.
+- **One writer per store.** This is a Relate rule. The MCP server is the writer; the gate and CLI open the store read-only beside it.
+
+## Layout
+
+```
+lmnl/rules.py       pure state and verdict rules (no I/O)
+lmnl/store.py       Relate connection and schema
+lmnl/memory.py      remember, recall, check, explain on the graph
+lmnl/mcp_server.py  MCP server (5 tools)
+lmnl/gate.py        say-time contradiction scan
+lmnl/hook_stop.py   Claude Code Stop hook
+lmnl/cli.py         read-only CLI
+demo/               seed data, documents and the scripted demo
+docs/spec/          the phase specs the code was built from
+spike/probe.py      Relate capability probe
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
