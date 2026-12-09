@@ -29,12 +29,17 @@ class Store:
 
     ``Store(path)`` opens the connection (creating the directory if needed)
     and creates the schema, which is safe to run on every open.
+
+    ``Store(path, read_only=True)`` opens a read-only connection, which is
+    allowed beside a writer connection on the same directory. Schema
+    creation is skipped, and any write method may fail as Relate decides.
     """
 
-    def __init__(self, path: str) -> None:
-        self._conn = relate.connect(path)
+    def __init__(self, path: str, read_only: bool = False) -> None:
+        self._conn = relate.connect(path, read_only=read_only)
         self._depth = 0
-        self._create_schema()
+        if not read_only:
+            self._create_schema()
 
     def _create_schema(self) -> None:
         for statement in SCHEMA:
