@@ -118,7 +118,7 @@ LMNL is a Python library with an MCP server and a JSON CLI (`python -m lmnl.cli 
 | Claude Code | MCP (`.mcp.json`) | SessionStart hook | Stop hook, enforced (live-tested) |
 | Codex | MCP (`integrations/codex`) | SessionStart hook | Stop hook, enforced (vendor docs, not live-tested) |
 | Gemini CLI | MCP (`integrations/gemini`) | SessionStart hook | AfterAgent hook, enforced (vendor docs, not live-tested) |
-| Antigravity | MCP (`integrations/antigravity`) | SessionStart hook | Stop hook, enforced (vendor docs, not live-tested) |
+| Antigravity | MCP (`integrations/antigravity`) | SessionStart hook | Stop hook, enforced (live-tested with agy and Gemini 4 Hydrogen) |
 | opencode | MCP (`opencode.json`, `codemode: false`) | `lmnl://index` and the `index` tool; no plugin | By tool only: the model is told to call `verify_reply` (live-tested with Flint) |
 | pi | Extension (`integrations/pi/lmnl.ts`) | Added to the system prompt | `agent_end` follow-up (tools live-tested with a local 27B model; the gate has not yet fired live) |
 | Cursor | MCP (`integrations/cursor`) | `index` tool | By tool only (untested) |
@@ -138,7 +138,7 @@ These are deliberate, and worth knowing before you rely on LMNL:
 
 - **`check` is voluntary.** The server instructions tell the agent to call it before stating facts, but an agent can skip it. The `Stop` hook is the backstop for that.
 - **The gate matches words, not meaning.** It only catches keyed subjects and values that memory already knows. It handles plurals, `db` for `database`, version numbers and a `not` directly before the value. It does not understand paraphrase or other negations. It can miss a wrong claim, and it can occasionally block a correct one.
-- **The gate runs at the end of a turn,** not while the reply is streaming. It is enforced only where something can hold the reply: the hooks (Claude Code, live-tested; Codex, Gemini CLI and Antigravity, built from vendor docs and not live-tested), the pi extension and the gateway. Other MCP clients get `verify_reply` as a tool the agent may skip.
+- **The gate runs at the end of a turn,** not while the reply is streaming. It is enforced only where something can hold the reply: the hooks (Claude Code and Antigravity, live-tested; Codex and Gemini CLI, built from vendor docs and not live-tested), the pi extension and the gateway. Other MCP clients get `verify_reply` as a tool the agent may skip.
 - **Only document citations are checked.** Evidence of kind `observation` is recorded as the agent states it, and the agent is accountable for it. For memories without a key, a citation must be a real quote from the file, but it is not checked against the claim's meaning.
 - **LMNL does not stop hallucination in general.** It stops unsupported claims from being saved as fact, and it flags replies that contradict facts it holds.
 - **One writer per store.** This is a Relate rule. The MCP server is the writer; the gate opens the store read-only beside it. CLI commands that write (`remember`, `attach_evidence`, `check`) exit with code 3 while another process holds the store.
