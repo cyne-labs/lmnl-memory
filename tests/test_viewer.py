@@ -285,8 +285,9 @@ def test_responses_carry_security_headers(viewer):
     policy = headers["content-security-policy"]
     assert "default-src 'self'" in policy
     assert "script-src 'self' 'unsafe-inline'" in policy
-    assert "https://fonts.googleapis.com" in policy
-    assert "https://fonts.gstatic.com" in policy
+    assert "font-src 'self'" in policy
+    assert "googleapis" not in policy
+    assert "gstatic" not in policy
     assert "connect-src 'self'" in policy
     assert "img-src 'self' data:" in policy
 
@@ -310,3 +311,34 @@ def test_non_get_methods_are_not_found(viewer):
     ):
         status, _, _ = raw_request(base, method, path)
         assert status == 404, method
+
+
+def test_bundled_font_is_served(viewer):
+    base, _, _ = viewer
+
+    status, headers, body = raw_request(
+        base, "GET", "/fonts/spectral-latin-400-normal.woff2"
+    )
+    assert status == 200
+    assert headers["content-type"] == "font/woff2"
+    assert body.startswith(b"wOF2")
+
+
+@pytest.mark.parametrize("path", ["/fonts/../viewer.py", "/fonts/nope.woff2"])
+def test_other_font_paths_are_not_found(viewer, path):
+    base, _, _ = viewer
+
+    status, _, _ = raw_request(base, "GET", path)
+    assert status == 404
+
+
+def test_page_loads_no_external_fonts(viewer):
+    base, _, _ = viewer
+
+    status, headers, body = raw_request(base, "GET", "/")
+    assert status == 200
+    page = body.decode("utf-8")
+    assert "googleapis" not in page
+    assert "gstatic" not in page
+    assert "font-src 'self'" in headers["content-security-policy"]
+    assert "googleapis" not in headers["content-security-policy"]

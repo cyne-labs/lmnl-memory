@@ -164,3 +164,5 @@ spike/probe.py      Relate capability probe
 ## License
 
 AGPL-3.0-only. See [LICENSE](LICENSE).
+
+The viewer bundles Public Sans and Spectral under the SIL Open Font License 1.1; see `lmnl/fonts/`.

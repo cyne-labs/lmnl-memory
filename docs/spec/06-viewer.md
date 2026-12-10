@@ -47,7 +47,7 @@ The page must not look like a generic generated dashboard. Follow this exactly.
 
 No gradients, no drop shadows, no rounded cards. Border radius 2px maximum.
 
-**Type**: memory text in `"Spectral", Georgia, serif`. Interface text in `"Public Sans", system-ui, sans-serif`. Load both from Google Fonts with `display=swap`; the page must still work offline with the fallbacks. Sentence case everywhere. No all-caps labels, no letter-spaced eyebrows, no `·`-joined meta strings, no `→` in text, no emoji.
+**Type**: memory text in `"Spectral", Georgia, serif`. Interface text in `"Public Sans", system-ui, sans-serif`. Both are bundled in `lmnl/fonts/` (SIL OFL 1.1, licenses alongside) and served by the viewer at `/fonts/`, with `display=swap`; the page works fully offline. Sentence case everywhere. No all-caps labels, no letter-spaced eyebrows, no `·`-joined meta strings, no `→` in text, no emoji.
 
 **Node drawing by state** (SVG):
 - `established`: rectangle, 1.5px solid ink stroke.

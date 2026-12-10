@@ -27,4 +27,4 @@ build-backend = "setuptools.build_meta"
 packages = ["lmnl"]
 
 [tool.setuptools.package-data]
-lmnl = ["viewer_page.html"]
+lmnl = ["viewer_page.html", "fonts/*.woff2", "fonts/*.txt"]

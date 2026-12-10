@@ -20,6 +20,7 @@ import json
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import rules
@@ -35,10 +36,20 @@ _ALLOWED_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]"})
 _CSP = (
     "default-src 'self'; "
     "script-src 'self' 'unsafe-inline'; "
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-    "font-src https://fonts.gstatic.com; "
+    "style-src 'self' 'unsafe-inline'; "
+    "font-src 'self'; "
     "connect-src 'self'; "
     "img-src 'self' data:"
+)
+
+_FONT_FILES = frozenset(
+    {
+        "public-sans-latin-400-normal.woff2",
+        "public-sans-latin-500-normal.woff2",
+        "spectral-latin-400-normal.woff2",
+        "spectral-latin-500-normal.woff2",
+        "spectral-latin-400-italic.woff2",
+    }
 )
 
 _EDGE_ORDER = {
@@ -258,6 +269,10 @@ def _handler_for(path: str):
                     self._send_json(503, {"error": str(exc)})
                     return
                 self._send(200, "application/json; charset=utf-8", payload)
+            elif route.startswith("/fonts/") and route[len("/fonts/"):] in _FONT_FILES:
+                name = route[len("/fonts/"):]
+                font = Path(__file__).parent / "fonts" / name
+                self._send(200, "font/woff2", font.read_bytes())
             else:
                 self._send_json(404, {"error": "not found"})
 
