@@ -55,8 +55,10 @@ Say: "Agents with memory have a quiet failure mode. Something said once in chat 
 ## 0:12 to 0:57: the scripted demo, watched live in the graph
 
 ```
-.venv\Scripts\python -m demo.run_demo --db data/demo-db --pace 1.5
+.venv\Scripts\python -m demo.run_demo --db data/demo-db --pace 4.5
 ```
+
+At `--pace 4.5` the run takes about 40 s, which fits this 45 s segment. At `--pace 1.5` it is over in about 16 s.
 
 Narrate briefly while the graph changes:
 - "ADR-007 says Postgres 16: an established fact, with the document as evidence."
