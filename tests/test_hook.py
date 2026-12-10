@@ -12,12 +12,20 @@ import pytest
 from tests.test_hook_stop import CLEAN, CONTRADICTING, _build_db
 
 ROOT = Path(__file__).parent.parent
+_TMP = Path()
+
+
+@pytest.fixture(autouse=True)
+def _tmp(tmp_path):
+    global _TMP
+    _TMP = tmp_path
 
 # harness -> (payload key holding the reply, loop-guard key, block decision)
 SHAPES = {
     "claude": ("last_assistant_message", "stop_hook_active", "block"),
     "codex": ("last_assistant_message", "stop_hook_active", "block"),
     "gemini": ("prompt_response", "stop_hook_active", "deny"),
+    "antigravity": (None, "continuationActive", "continue"),
 }
 
 
@@ -37,6 +45,17 @@ def _run(harness: str, event: str, db: str, stdin: str) -> subprocess.CompletedP
 
 def _stop_payload(harness: str, text: str, **extra) -> str:
     reply_key = SHAPES[harness][0]
+    if reply_key is None:
+        # antigravity sends no reply text, only a transcript path.
+        transcript = _TMP / f"{harness}-transcript.jsonl"
+        transcript.write_text(
+            json.dumps({"role": "user", "content": "q"})
+            + "\n"
+            + json.dumps({"role": "assistant", "content": [{"type": "text", "text": text}]})
+            + "\n",
+            encoding="utf-8",
+        )
+        return json.dumps({"transcriptPath": str(transcript), **extra})
     return json.dumps({reply_key: text, **extra})
 
 
@@ -88,7 +107,7 @@ def test_missing_store_exits_zero_and_prints_nothing(tmp_path, harness):
     assert result.stdout == ""
 
 
-@pytest.mark.parametrize("harness", list(SHAPES))
+@pytest.mark.parametrize("harness", ["claude", "codex", "gemini"])
 def test_start_prints_index_context(tmp_path, harness):
     db = _build_db(tmp_path)
     result = _run(harness, "start", db, "{}")
@@ -96,3 +115,32 @@ def test_start_prints_index_context(tmp_path, harness):
     out = json.loads(result.stdout)["hookSpecificOutput"]
     assert out["hookEventName"] == "SessionStart"
     assert "payments database" in out["additionalContext"]
+
+
+def test_start_antigravity_shape(tmp_path):
+    db = _build_db(tmp_path)
+    result = _run("antigravity", "start", db, "{}")
+    out = json.loads(result.stdout)
+    assert list(out) == ["injectSteps"]
+    assert "payments database" in out["injectSteps"][0]["systemMessage"]
+
+
+@pytest.mark.parametrize("content", ["not a transcript", None])
+def test_antigravity_unparseable_or_missing_transcript_allows(tmp_path, content):
+    db = _build_db(tmp_path)
+    path = tmp_path / "t.txt"
+    if content is not None:
+        path.write_text(content)
+    result = _run("antigravity", "stop", db, json.dumps({"transcriptPath": str(path)}))
+    assert result.returncode == 0
+    assert result.stdout == ""
+
+
+def test_antigravity_json_document_transcript(tmp_path):
+    db = _build_db(tmp_path)
+    path = tmp_path / "t.json"
+    path.write_text(
+        json.dumps({"messages": [{"role": "model", "content": CONTRADICTING}]})
+    )
+    result = _run("antigravity", "stop", db, json.dumps({"transcriptPath": str(path)}))
+    assert json.loads(result.stdout)["decision"] == "continue"

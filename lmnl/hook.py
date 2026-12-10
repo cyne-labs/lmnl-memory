@@ -1,6 +1,7 @@
 """One hook module for every hook-capable harness.
 
-Run as ``python -m lmnl.hook --harness {claude,codex,gemini} --event
+Run as ``python -m lmnl.hook --harness {claude,codex,gemini,antigravity}
+--event
 {start,stop} --db PATH``. The harness sends a JSON object on stdin; the
 hook prints a JSON decision on stdout, in the shape that harness expects.
 
@@ -23,16 +24,18 @@ from . import tools
 from .index import build_index
 from .store import Store
 
-HARNESSES = ("claude", "codex", "gemini")
+HARNESSES = ("claude", "codex", "gemini", "antigravity")
 
 # The decision word each harness expects for "do not stop yet".
-_BLOCK_DECISION = {"claude": "block", "codex": "block", "gemini": "deny"}
+_BLOCK_DECISION = {"claude": "block", "codex": "block", "gemini": "deny",
+                   "antigravity": "continue"}
 
 # The payload key that signals the agent already had one correction.
 _LOOP_GUARD = {
     "claude": "stop_hook_active",
     "codex": "stop_hook_active",
     "gemini": "stop_hook_active",
+    "antigravity": "continuationActive",
 }
 
 # Payload key that carries the final reply directly, when the harness
@@ -41,6 +44,7 @@ _REPLY_KEY = {
     "claude": "last_assistant_message",
     "codex": "last_assistant_message",
     "gemini": "prompt_response",
+    # antigravity sends no reply text: see _antigravity_text.
 }
 
 
@@ -113,6 +117,68 @@ def _final_assistant_text(entries: list[dict]) -> str:
     return "\n".join(blocks)
 
 
+_ASSISTANT_ROLES = ("assistant", "model", "agent", "ai")
+
+
+def _entry_text(entry: dict) -> str | None:
+    """Text of one transcript entry, if it is an assistant entry."""
+    role = entry.get("role") or entry.get("type") or entry.get("author")
+    if not isinstance(role, str) or role.lower() not in _ASSISTANT_ROLES:
+        return None
+    content = entry.get("content", entry.get("text", entry.get("message")))
+    if isinstance(content, dict):
+        content = content.get("content", content.get("text"))
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict) and isinstance(block.get("text"), str):
+                parts.append(block["text"])
+        return "\n".join(parts) if parts else None
+    return None
+
+
+def _antigravity_text(path: str) -> str | None:
+    """Last assistant text in an antigravity ``transcriptPath``, read as
+    JSONL or as one JSON document (a list, or an object holding one).
+    None when the file is missing or has a shape we cannot parse."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            raw = fh.read()
+    except OSError as exc:
+        _warn(f"cannot read transcript: {exc}")
+        return None
+    entries: list = []
+    try:
+        doc = json.loads(raw)
+    except json.JSONDecodeError:
+        doc = None
+        for line in raw.splitlines():
+            try:
+                entries.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+    if isinstance(doc, list):
+        entries = doc
+    elif isinstance(doc, dict):
+        for key in ("messages", "steps", "entries", "transcript"):
+            if isinstance(doc.get(key), list):
+                entries = doc[key]
+                break
+        else:
+            entries = [doc]
+    for entry in reversed(entries):
+        if isinstance(entry, dict):
+            text = _entry_text(entry)
+            if text:
+                return text
+    _warn("transcript has no assistant text")
+    return None
+
+
 def _warn(message: str) -> None:
     print(f"lmnl hook: {message}", file=sys.stderr)
 
@@ -120,6 +186,12 @@ def _warn(message: str) -> None:
 def _reply_text(harness: str, payload: dict) -> str | None:
     """The last assistant text for this harness, or None to allow the
     reply (a warning has been written)."""
+    if harness == "antigravity":
+        path = payload.get("transcriptPath")
+        if not isinstance(path, str) or not path:
+            _warn("missing transcriptPath")
+            return None
+        return _antigravity_text(path)
     direct = payload.get(_REPLY_KEY[harness])
     if isinstance(direct, str):
         return direct
@@ -154,6 +226,9 @@ def _start(harness: str, db: str) -> int:
         return 0
     finally:
         store.close()
+    if harness == "antigravity":
+        print(json.dumps({"injectSteps": [{"systemMessage": index}]}))
+        return 0
     print(
         json.dumps(
             {
