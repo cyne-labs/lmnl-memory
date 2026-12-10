@@ -16,24 +16,16 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import rules
+from . import rules, tools
 from .store import Store
-
-_MEMORY_RETURN = (
-    "m.id AS id, m.text AS text, m.state AS state, m.superseded AS superseded, "
-    "m.seen AS seen, m.subject AS subject, m.predicate AS predicate, "
-    "m.value AS value, m.created_at AS created_at, m.key AS key, "
-    "m.title AS title"
+from .tools import (
+    _MEMORY_RETURN,
+    _evidence_rows,
+    _grounded,
+    _load_row,
+    _memory_dict,
+    _num_id,
 )
-
-
-def _num_id(identifier: str) -> tuple[str, int]:
-    """Sort key for ids like ``m-2`` so ``m-2`` sorts before ``m-10``."""
-    prefix, _, number = str(identifier).partition("-")
-    try:
-        return (prefix, int(number))
-    except ValueError:
-        return (str(identifier), 0)
 
 
 def _normalize_quote(text: str) -> str:
@@ -192,57 +184,20 @@ class Memory:
                 )
         return results
 
-    def _memory_rows(self) -> list[dict]:
-        return self._store.rows(
-            "MATCH (m:Memory) OPTIONAL MATCH (m)-[:DERIVED_FROM]->(s:Memory) "
-            "RETURN m.id AS id, m.state AS state, m.superseded AS superseded, "
-            "collect(s.id) AS sources"
-        )
+    # The read paths shared with the JSON CLI live in :mod:`lmnl.tools`;
+    # these keep the same shape for the write-side methods below.
 
     def _grounded(self) -> dict[str, bool]:
-        memories: dict[str, tuple[str, list[str]]] = {}
-        for row in self._memory_rows():
-            state = "superseded" if row["superseded"] else row["state"]
-            memories[row["id"]] = (state, list(row["sources"]))
-        return rules.grounded_map(memories)
+        return tools._grounded(self._store)
 
     def _load_row(self, memory_id: str) -> dict:
-        row = self._store.one(
-            f"MATCH (m:Memory {{id: $id}}) RETURN {_MEMORY_RETURN}",
-            {"id": memory_id},
-        )
-        if row is None:
-            raise rules.RuleError(f"unknown memory: {memory_id}")
-        return row
+        return tools._load_row(self._store, memory_id)
 
     def _memory_dict(self, row: dict, grounded: dict[str, bool]) -> dict:
-        return {
-            "id": row["id"],
-            "text": row["text"],
-            "state": row["state"],
-            "grounded": bool(grounded.get(row["id"], False)),
-            "superseded": bool(row["superseded"]),
-            "seen": int(row["seen"]),
-            "subject": row["subject"],
-            "predicate": row["predicate"],
-            "value": row["value"],
-            "created_at": row["created_at"],
-            "title": row["title"],
-        }
+        return tools._memory_dict(row, grounded)
 
     def _evidence_rows(self, memory_id: str) -> list[dict]:
-        rows = self._store.rows(
-            "MATCH (:Memory {id: $id})-[r:SUPPORTED_BY|REFUTED_BY]->(e:Evidence) "
-            "RETURN e.id AS id, e.kind AS kind, e.ref AS ref, "
-            "e.excerpt AS excerpt, e.added_at AS added_at, "
-            "e.verified_at AS verified_at, e.digest AS digest, "
-            "type(r) AS rel",
-            {"id": memory_id},
-        )
-        for row in rows:
-            row["supports"] = row.pop("rel") == "SUPPORTED_BY"
-        rows.sort(key=lambda row: _num_id(row["id"]))
-        return rows
+        return tools._evidence_rows(self._store, memory_id)
 
     def _evidence_objects(self, memory_id: str) -> list[rules.Evidence]:
         return [
@@ -585,29 +540,9 @@ class Memory:
 
     def check(self, subject: str, predicate: str, value: str) -> dict:
         """Answer a keyed claim from the stored memories and record it."""
-        key = rules.normalize(subject) + " | " + rules.normalize(predicate)
+        result = tools.check(self._store, subject, predicate, value)
         now = self._now()
         with self._store.transaction():
-            grounded = self._grounded()
-            rows = self._store.rows(
-                "MATCH (m:Memory {key: $key}) RETURN m.id AS id, "
-                "m.value AS value, m.state AS state, "
-                "m.superseded AS superseded",
-                {"key": key},
-            )
-            rows.sort(key=lambda row: _num_id(row["id"]))
-            claims = [
-                rules.KeyedClaim(
-                    id=row["id"],
-                    value=row["value"],
-                    state=row["state"],
-                    grounded=grounded.get(row["id"], False),
-                    superseded=bool(row["superseded"]),
-                )
-                for row in rows
-            ]
-            verdict, cited_ids, reason = rules.verdict(value, claims)
-
             check_id = self._store.next_id("c")
             self._store.run(
                 "CREATE (:Check {id: $id, subject: $subject, "
@@ -618,176 +553,31 @@ class Memory:
                     "subject": subject,
                     "predicate": predicate,
                     "value": value,
-                    "verdict": verdict,
-                    "reason": reason,
+                    "verdict": result["verdict"],
+                    "reason": result["reason"],
                     "at": now,
                 },
             )
-            for cited_id in cited_ids:
+            for cited in result["cited"]:
                 self._store.run(
                     "MATCH (c:Check {id: $check}), (m:Memory {id: $memory}) "
                     "CREATE (c)-[:CITES]->(m)",
-                    {"check": check_id, "memory": cited_id},
+                    {"check": check_id, "memory": cited["id"]},
                 )
-
-            cited = []
-            for cited_id in cited_ids:
-                entry = self._memory_dict(
-                    self._load_row(cited_id), grounded
-                )
-                entry["evidence"] = [
-                    {
-                        "kind": item["kind"],
-                        "ref": item["ref"],
-                        "excerpt": item["excerpt"],
-                        "supports": item["supports"],
-                    }
-                    for item in self._evidence_rows(cited_id)
-                ]
-                cited.append(entry)
-
-        return {
-            "check_id": check_id,
-            "verdict": verdict,
-            "reason": reason,
-            "cited": cited,
-        }
+        result["check_id"] = check_id
+        return result
 
     def recall(
         self, query: str, limit: int = 10, include_superseded: bool = False
     ) -> list[dict]:
         """Full-text search over memory text."""
-        cleaned = re.sub(
-            r"\s+",
-            " ",
-            "".join(
-                ch if ch.isalnum() or ch.isspace() else " " for ch in query
-            ),
-        ).strip()
-        if not cleaned:
-            return []
-        if (
-            isinstance(limit, bool)
-            or not isinstance(limit, int)
-            or not 1 <= limit <= 50
-        ):
-            raise rules.RuleError("limit must be an integer from 1 to 50")
-
-        where = "" if include_superseded else "WHERE m.superseded = false "
-        rows = self._store.rows(
-            "MATCH (m:Memory) "
-            f"SEARCH m IN (FULLTEXT INDEX memory_text FOR $q LIMIT $k) "
-            f"SCORE AS score {where}"
-            f"RETURN {_MEMORY_RETURN}, score",
-            {"q": cleaned, "k": limit},
-        )
-        rows.sort(
-            key=lambda row: (-float(row["score"]), _num_id(row["id"]))
-        )
-        grounded = self._grounded()
-        results = []
-        for row in rows:
-            entry = self._memory_dict(row, grounded)
-            entry["score"] = float(row["score"])
-            entry["fact"] = entry["grounded"] and not entry["superseded"]
-            results.append(entry)
-        return results
+        return tools.recall(
+            self._store, query, limit=limit, include_superseded=include_superseded
+        )["results"]
 
     def explain(self, memory_id: str) -> dict:
         """Everything stored about one memory."""
-        row = self._load_row(memory_id)
-        grounded = self._grounded()
-
-        evidence = [
-            {
-                "id": item["id"],
-                "kind": item["kind"],
-                "ref": item["ref"],
-                "excerpt": item["excerpt"],
-                "supports": item["supports"],
-                "added_at": item["added_at"],
-                "verified_at": item["verified_at"],
-                "digest": item["digest"],
-            }
-            for item in self._evidence_rows(memory_id)
-        ]
-        history = self._store.rows(
-            "MATCH (t:Transition)-[:OF]->(:Memory {id: $id}) "
-            "RETURN t.seq AS seq, t.from_state AS from_state, "
-            "t.to_state AS to_state, t.reason AS reason, t.at AS at "
-            "ORDER BY t.seq",
-            {"id": memory_id},
-        )
-        sources = self._store.rows(
-            f"MATCH (:Memory {{id: $id}})-[:DERIVED_FROM]->(m:Memory) "
-            f"RETURN {_MEMORY_RETURN}",
-            {"id": memory_id},
-        )
-        dependents = self._store.rows(
-            f"MATCH (m:Memory)-[:DERIVED_FROM]->(:Memory {{id: $id}}) "
-            f"RETURN {_MEMORY_RETURN}",
-            {"id": memory_id},
-        )
-        supersedes = self._store.one(
-            f"MATCH (:Memory {{id: $id}})-[:SUPERSEDES]->(m:Memory) "
-            f"RETURN {_MEMORY_RETURN}",
-            {"id": memory_id},
-        )
-        superseded_by = self._store.one(
-            f"MATCH (m:Memory)-[:SUPERSEDES]->(:Memory {{id: $id}}) "
-            f"RETURN {_MEMORY_RETURN}",
-            {"id": memory_id},
-        )
-        checks = self._store.rows(
-            "MATCH (c:Check)-[:CITES]->(:Memory {id: $id}) "
-            "RETURN c.id AS check_id, c.verdict AS verdict, "
-            "c.value AS value, c.at AS at",
-            {"id": memory_id},
-        )
-        checks.sort(key=lambda item: _num_id(item["check_id"]))
-
-        for collection in (sources, dependents):
-            collection.sort(key=lambda item: _num_id(item["id"]))
-
-        return {
-            "memory": self._memory_dict(row, grounded),
-            "evidence": evidence,
-            "history": [
-                {
-                    "seq": int(item["seq"]),
-                    "from_state": item["from_state"],
-                    "to_state": item["to_state"],
-                    "reason": item["reason"],
-                    "at": item["at"],
-                }
-                for item in history
-            ],
-            "sources": [
-                self._memory_dict(item, grounded) for item in sources
-            ],
-            "dependents": [
-                self._memory_dict(item, grounded) for item in dependents
-            ],
-            "supersedes": (
-                self._memory_dict(supersedes, grounded)
-                if supersedes is not None
-                else None
-            ),
-            "superseded_by": (
-                self._memory_dict(superseded_by, grounded)
-                if superseded_by is not None
-                else None
-            ),
-            "checks": [
-                {
-                    "check_id": item["check_id"],
-                    "verdict": item["verdict"],
-                    "value": item["value"],
-                    "at": item["at"],
-                }
-                for item in checks
-            ],
-        }
+        return tools.explain(self._store, memory_id)
 
     def facts(self) -> list[dict]:
         """Every grounded, live memory, in numeric id order."""

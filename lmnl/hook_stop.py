@@ -23,7 +23,7 @@ import argparse
 import json
 import sys
 
-from .gate import Finding, load_keys, scan
+from . import tools
 from .store import Store
 
 
@@ -147,23 +147,23 @@ def main(argv: list[str] | None = None) -> int:
         print(f"lmnl hook: cannot open store: {exc}", file=sys.stderr)
         return 0
     try:
-        keys = load_keys(store)
+        result = tools.verify_reply(store, text)
     except Exception as exc:
         print(f"lmnl hook: cannot load keys: {exc}", file=sys.stderr)
         return 0
     finally:
         store.close()
 
-    findings: list[Finding] = scan(text, keys)
+    findings = result["findings"]
     for finding in findings:
-        if finding.verdict == "UNGROUNDED":
-            print(f"lmnl gate (ungrounded): {finding.message}", file=sys.stderr)
+        if finding["verdict"] == "UNGROUNDED":
+            print(f"lmnl gate (ungrounded): {finding['message']}", file=sys.stderr)
 
-    contradicted = [f for f in findings if f.verdict == "CONTRADICTED"]
+    contradicted = [f for f in findings if f["verdict"] == "CONTRADICTED"]
     if contradicted:
         reason = (
             "LMNL gate: "
-            + "; ".join(f.message for f in contradicted)
+            + "; ".join(f["message"] for f in contradicted)
             + " Correct your reply: state what memory holds and cite the "
             "source, or call check / remember with real evidence if memory is "
             "out of date."
@@ -175,6 +175,8 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     try:
         sys.exit(main())
+    except SystemExit:
+        raise
     except BaseException as exc:  # the hook must never break the agent session
         print(f"lmnl hook: internal error: {exc}", file=sys.stderr)
         sys.exit(0)

@@ -1,9 +1,9 @@
-"""LMNL's MCP server: six tools over stdio, and the only writer to memory.
+"""LMNL's MCP server: seven tools over stdio, and the only writer to memory.
 
 The server exposes ``remember``, ``check``, ``recall``, ``attach_evidence``,
-``explain`` and ``index``. There is deliberately no raw Cypher tool: every
-write goes through :class:`lmnl.memory.Memory`, so the verification rules
-apply.
+``explain``, ``index`` and ``verify_reply``. There is deliberately no raw
+Cypher tool: every write goes through :class:`lmnl.memory.Memory`, so the
+verification rules apply.
 
 A ``Memory`` (and the Relate connection inside it) belongs to the thread that
 created it, while the MCP runtime invokes tools from the event loop.  All
@@ -27,8 +27,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, TextContent
 from pydantic import Field
 
-from . import rules
-from .index import build_index
+from . import rules, tools
 from .memory import Memory
 
 INSTRUCTIONS = (
@@ -44,6 +43,9 @@ INSTRUCTIONS = (
     "memory holds and cite the source. If it is UNGROUNDED or UNKNOWN, "
     "present it as unverified.\n\n"
     "Only `recall` results with `fact: true` are facts.\n\n"
+    "Before sending a final answer that states facts about the user's world, "
+    "call `verify_reply` with your draft. If it is not ok, correct the "
+    "draft first.\n\n"
     "Save anything worth remembering with `remember`, with a short `title` "
     "saying what it is about. A memory only counts as established when a "
     "real source supports it: a document you quote exactly, or your own "
@@ -103,13 +105,16 @@ class _MemoryWorker:
         future = self._executor_for_call().submit(self._call, method, args, kwargs)
         return await asyncio.wrap_future(future)
 
-    def _build_index(self) -> str:
-        """Build the index over the worker's own store, on the worker thread."""
-        return build_index(self._memory_on_worker()._store)
+    def _call_tool(self, tool: str, kwargs: dict[str, Any]) -> Any:
+        """Run one :mod:`lmnl.tools` function on the worker thread."""
+        memory = self._memory_on_worker()
+        fn = getattr(tools, tool)
+        target = memory if tool in ("remember", "attach_evidence") else memory._store
+        return fn(target, **kwargs)
 
-    async def call_index(self) -> str:
-        """Build the memory index on the worker thread and await it."""
-        future = self._executor_for_call().submit(self._build_index)
+    async def call_tool(self, tool: str, /, **kwargs: Any) -> Any:
+        """Run one :mod:`lmnl.tools` function on the worker thread and await it."""
+        future = self._executor_for_call().submit(self._call_tool, tool, kwargs)
         return await asyncio.wrap_future(future)
 
     def _close_memory(self) -> None:
@@ -206,6 +211,14 @@ def _explain_summary(result: dict) -> str:
             f'{step["seq"]}. {step["from_state"]} -> {step["to_state"]}: '
             f'{step["reason"]}'
         )
+    return "\n".join(lines)
+
+
+def _verify_reply_summary(result: dict) -> str:
+    """One line per finding, for the MCP text fallback."""
+    lines = [f"{f['verdict']}: {f['message']}" for f in result["findings"]]
+    if not lines:
+        return "No findings: the draft holds with the memory."
     return "\n".join(lines)
 
 
@@ -319,7 +332,7 @@ def create_server(db_path: str, docs_root: str | None = None) -> MCPServer:
         text never changes its state.
         """
         try:
-            result = await worker.call(
+            result = await worker.call_tool(
                 "remember",
                 text=text,
                 state=state,
@@ -382,7 +395,7 @@ def create_server(db_path: str, docs_root: str | None = None) -> MCPServer:
         unverified claims, or history.
         """
         try:
-            results = await worker.call(
+            results = await worker.call_tool(
                 "recall",
                 query=query,
                 limit=limit,
@@ -390,7 +403,7 @@ def create_server(db_path: str, docs_root: str | None = None) -> MCPServer:
             )
         except rules.RuleError as exc:
             return _error(str(exc))
-        return _ok({"results": results}, _recall_summary(results))
+        return _ok(results, _recall_summary(results["results"]))
 
     @server.tool()
     async def attach_evidence(
@@ -438,15 +451,13 @@ def create_server(db_path: str, docs_root: str | None = None) -> MCPServer:
         observation that supports it. Evidence only counts when it is real.
         """
         try:
-            result = await worker.call(
+            result = await worker.call_tool(
                 "attach_evidence",
                 memory_id=memory_id,
-                evidence={
-                    "kind": kind,
-                    "ref": ref,
-                    "supports": supports,
-                    "excerpt": excerpt,
-                },
+                kind=kind,
+                ref=ref,
+                supports=supports,
+                excerpt=excerpt,
             )
         except rules.RuleError as exc:
             return _error(str(exc))
@@ -459,10 +470,10 @@ def create_server(db_path: str, docs_root: str | None = None) -> MCPServer:
         Call at the start of a task, then recall or check what you need.
         """
         try:
-            text = await worker.call_index()
+            result = await worker.call_tool("index")
         except rules.RuleError as exc:
             return _error(str(exc))
-        return _ok({"index": text}, text)
+        return _ok(result, result["index"])
 
     @server.tool()
     async def explain(
@@ -476,10 +487,39 @@ def create_server(db_path: str, docs_root: str | None = None) -> MCPServer:
         history, its sources and dependents, and the checks that cited it.
         """
         try:
-            result = await worker.call("explain", memory_id=memory_id)
+            result = await worker.call_tool("explain", memory_id=memory_id)
         except rules.RuleError as exc:
             return _error(str(exc))
         return _ok(result, _explain_summary(result))
+
+    @server.tool()
+    async def verify_reply(
+        text: Annotated[
+            str,
+            Field(description="The draft reply to check, as text."),
+        ],
+    ) -> CallToolResult:
+        """Check a draft reply before sending it. Returns the claims in it
+        that memory contradicts or cannot ground. If ok is false, fix the
+        reply: state what memory holds and cite its source."""
+        try:
+            result = await worker.call_tool("verify_reply", text=text)
+        except rules.RuleError as exc:
+            return _error(str(exc))
+        return _ok(result, _verify_reply_summary(result))
+
+    @server.resource(
+        "lmnl://index",
+        name="index",
+        title="LMNL memory index",
+        description=(
+            "Table of contents of memory: subjects, predicates and memory "
+            "ids, without values."
+        ),
+        mime_type="text/plain",
+    )
+    async def _index_resource() -> str:
+        return (await worker.call_tool("index"))["index"]
 
     return server
 

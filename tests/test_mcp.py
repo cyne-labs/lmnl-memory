@@ -18,6 +18,7 @@ TOOL_NAMES = {
     "attach_evidence",
     "explain",
     "index",
+    "verify_reply",
 }
 
 
@@ -44,7 +45,7 @@ def generated(ref, supports=True):
 # ------------------------------------------------------------------- tools
 
 
-def test_lists_exactly_six_tools_with_schemas_and_instructions(tmp_path):
+def test_lists_exactly_seven_tools_with_schemas_and_instructions(tmp_path):
     async def scenario():
         async with client_for(tmp_path / "db") as client:
             instructions = client.instructions
@@ -53,7 +54,7 @@ def test_lists_exactly_six_tools_with_schemas_and_instructions(tmp_path):
 
             listed = await client.list_tools()
             names = [tool.name for tool in listed.tools]
-            assert len(names) == 6
+            assert len(names) == 7
             assert set(names) == TOOL_NAMES
             for tool in listed.tools:
                 assert isinstance(tool.input_schema, dict)
