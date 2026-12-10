@@ -62,12 +62,13 @@ Run the scripted demo. It drives the real MCP server over stdio and prints a PAS
 .venv\Scripts\python -m demo.run_demo --db data/demo-db
 ```
 
-Inspect the graph from the read-only CLI:
+Inspect the graph from the CLI. Each tool takes its arguments as one JSON object; `-` reads it from stdin (these lines work in cmd and PowerShell):
 
 ```
-.venv\Scripts\python -m lmnl.cli --db data/demo-db facts
-.venv\Scripts\python -m lmnl.cli --db data/demo-db check "payments database" is "Postgres 16"
-.venv\Scripts\python -m lmnl.cli --db data/demo-db explain m-1
+.venv\Scripts\python -m lmnl.cli --db data/demo-db index
+echo {"subject": "payments database", "predicate": "is", "value": "Postgres 16"} | .venv\Scripts\python -m lmnl.cli --db data/demo-db check -
+echo {"memory_id": "m-1"} | .venv\Scripts\python -m lmnl.cli --db data/demo-db explain -
+echo {"query": "paymnts databse"} | .venv\Scripts\python -m lmnl.cli --db data/demo-db fuzzy_recall -
 ```
 
 Watch the graph live in a browser (read-only, updates while the demo or an agent writes):
@@ -118,12 +119,12 @@ LMNL is a Python library with an MCP server and a JSON CLI (`python -m lmnl.cli 
 | Codex | MCP (`integrations/codex`) | SessionStart hook | Stop hook, enforced (vendor docs, not live-tested) |
 | Gemini CLI | MCP (`integrations/gemini`) | SessionStart hook | AfterAgent hook, enforced (vendor docs, not live-tested) |
 | Antigravity | MCP (`integrations/antigravity`) | SessionStart hook | Stop hook, enforced (vendor docs, not live-tested) |
-| opencode | MCP (`opencode.json`, `codemode: false`) | `lmnl://index` and the `index` tool; no plugin | By tool only: the model is told to call `verify_reply` |
-| pi | Extension (`integrations/pi/lmnl.ts`) | Added to the system prompt | `agent_end` follow-up (written to pi docs, not run) |
+| opencode | MCP (`opencode.json`, `codemode: false`) | `lmnl://index` and the `index` tool; no plugin | By tool only: the model is told to call `verify_reply` (live-tested with Flint) |
+| pi | Extension (`integrations/pi/lmnl.ts`) | Added to the system prompt | `agent_end` follow-up (tools live-tested with a local 27B model; the gate has not yet fired live) |
 | Cursor | MCP (`integrations/cursor`) | `index` tool | By tool only (untested) |
 | Any MCP client | MCP (`python -m lmnl.mcp_server`) | `lmnl://index` and `index` | By tool only |
-| mini-SWE-agent, aider, CI, any shell | `lmnl.cli` plus `integrations/AGENTS.lmnl.md` | `lmnl.cli index` | By tool only; `verify_reply` exits 1 when contradicted, so CI can gate on it |
-| OpenAI-compatible clients | Gateway (`integrations/gateway`): served by the gateway | Served by the gateway | Reply gate in the proxy |
+| mini-SWE-agent, aider, CI, any shell | `lmnl.cli` plus `integrations/AGENTS.lmnl.md`, or the gateway with `--no-serve-tools --shell-hint` | `lmnl.cli index` | By tool only; `verify_reply` exits 1 when contradicted, so CI can gate on it (mini-SWE-agent live-tested through the gateway) |
+| OpenAI-compatible clients | Gateway (`integrations/gateway`): served by the gateway | Served by the gateway | Reply gate in the proxy (live-tested with two local models) |
 
 See each folder's README for install steps and what is assumed.
 
@@ -137,10 +138,10 @@ These are deliberate, and worth knowing before you rely on LMNL:
 
 - **`check` is voluntary.** The server instructions tell the agent to call it before stating facts, but an agent can skip it. The `Stop` hook is the backstop for that.
 - **The gate matches words, not meaning.** It only catches keyed subjects and values that memory already knows. It handles plurals, `db` for `database`, version numbers and a `not` directly before the value. It does not understand paraphrase or other negations. It can miss a wrong claim, and it can occasionally block a correct one.
-- **The gate runs at the end of a turn,** not while the reply is streaming, and only in Claude Code through the hook.
+- **The gate runs at the end of a turn,** not while the reply is streaming. It is enforced only where something can hold the reply: the hooks (Claude Code, live-tested; Codex, Gemini CLI and Antigravity, built from vendor docs and not live-tested), the pi extension and the gateway. Other MCP clients get `verify_reply` as a tool the agent may skip.
 - **Only document citations are checked.** Evidence of kind `observation` is recorded as the agent states it, and the agent is accountable for it. For memories without a key, a citation must be a real quote from the file, but it is not checked against the claim's meaning.
 - **LMNL does not stop hallucination in general.** It stops unsupported claims from being saved as fact, and it flags replies that contradict facts it holds.
-- **One writer per store.** This is a Relate rule. The MCP server is the writer; the gate and CLI open the store read-only beside it.
+- **One writer per store.** This is a Relate rule. The MCP server is the writer; the gate opens the store read-only beside it. CLI commands that write (`remember`, `attach_evidence`, `check`) exit with code 3 while another process holds the store.
 
 ## Layout
 
