@@ -120,7 +120,7 @@ LMNL is a Python library with an MCP server and a JSON CLI (`python -m lmnl.cli 
 | Gemini CLI | MCP (`integrations/gemini`) | SessionStart hook | AfterAgent hook, enforced (vendor docs, not live-tested) |
 | Antigravity | MCP (`integrations/antigravity`) | SessionStart hook | Stop hook, enforced (live-tested with agy and Gemini 4 Hydrogen) |
 | opencode | MCP (`opencode.json`, `codemode: false`) | `lmnl://index` and the `index` tool; no plugin | By tool only: the model is told to call `verify_reply` (live-tested with Flint) |
-| pi | Extension (`integrations/pi/lmnl.ts`) | Added to the system prompt | `agent_end` follow-up (tools live-tested with a local 27B model; the gate has not yet fired live) |
+| pi | Extension (`integrations/pi/lmnl.ts`) | Added to the system prompt | `agent_end` follow-up (live-tested with a local 27B model: the gate blocked a stale reply and the model corrected it) |
 | Cursor | MCP (`integrations/cursor`) | `index` tool | By tool only (untested) |
 | Any MCP client | MCP (`python -m lmnl.mcp_server`) | `lmnl://index` and `index` | By tool only |
 | mini-SWE-agent, aider, CI, any shell | `lmnl.cli` plus `integrations/AGENTS.lmnl.md`, or the gateway with `--no-serve-tools --shell-hint` | `lmnl.cli index` | By tool only; `verify_reply` exits 1 when contradicted, so CI can gate on it (mini-SWE-agent live-tested through the gateway) |

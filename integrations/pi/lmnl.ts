@@ -25,16 +25,24 @@ export default function (pi: ExtensionAPI) {
 	const db = process.env.LMNL_DB ?? "data/lmnl-db";
 	const docsRoot = process.env.LMNL_DOCS_ROOT ?? cwd;
 
+	let queue: Promise<unknown> = Promise.resolve();
+
 	/** Run one lmnl.cli tool. pi.exec has no stdin option, so the JSON
-	 * arguments go as the JSON argument. Returns stdout and the exit code. */
+	 * arguments go as the JSON argument. Returns stdout and the exit code.
+	 * Calls run one at a time because only one process can hold the store lock. */
 	async function cli(tool: string, args: Record<string, unknown> = {}, signal?: AbortSignal) {
-		const result = await pi.exec(
-			python,
-			["-m", "lmnl.cli", "--db", db, "--docs-root", docsRoot, tool, JSON.stringify(args)],
-			{ signal, timeout: 60000, cwd },
-		);
-		const out = (result.stdout || "").trim() || (result.stderr || "").trim();
-		return { text: out, code: result.code };
+		const run = () =>
+			pi.exec(
+				python,
+				["-m", "lmnl.cli", "--db", db, "--docs-root", docsRoot, tool, JSON.stringify(args)],
+				{ signal, timeout: 60000, cwd },
+			).then((result) => {
+				const out = (result.stdout || "").trim() || (result.stderr || "").trim();
+				return { text: out, code: result.code };
+			});
+		const p = queue.then(run, run);
+		queue = p.catch(() => undefined);
+		return p;
 	}
 
 	function field(tool: string, key: string): Promise<string> {
