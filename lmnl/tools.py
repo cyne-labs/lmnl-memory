@@ -14,8 +14,6 @@ import re
 from typing import TYPE_CHECKING
 
 from . import rules
-from .gate import load_keys, scan
-from .index import build_index
 from .store import Store
 
 if TYPE_CHECKING:
@@ -329,12 +327,18 @@ def explain(store: Store, memory_id: str) -> dict:
 
 def index(store: Store) -> dict:
     """The ``index`` tool: the table of contents of memory."""
+    # Lazy: keeps `python -m lmnl.index` free of a runpy warning.
+    from .index import build_index
+
     return {"index": build_index(store)}
 
 
 def verify_reply(store: Store, text: str) -> dict:
     """The ``verify_reply`` tool: run the say-time gate over a draft
     reply. ``ok`` is false only when a finding is CONTRADICTED."""
+    # Lazy: keeps `python -m lmnl.gate` free of a runpy warning.
+    from .gate import load_keys, scan
+
     keys = load_keys(store)
     findings = scan(text, keys)
     return {
