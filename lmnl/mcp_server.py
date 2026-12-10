@@ -1,6 +1,6 @@
-"""LMNL's MCP server: seven tools over stdio, and the only writer to memory.
+"""LMNL's MCP server: eight tools over stdio, and the only writer to memory.
 
-The server exposes ``remember``, ``check``, ``recall``, ``attach_evidence``,
+The server exposes ``remember``, ``check``, ``recall``, ``fuzzy_recall``, ``attach_evidence``,
 ``explain``, ``index`` and ``verify_reply``. There is deliberately no raw
 Cypher tool: every write goes through :class:`lmnl.memory.Memory`, so the
 verification rules apply.
@@ -42,7 +42,8 @@ INSTRUCTIONS = (
     "and value. If the verdict is CONTRADICTED, do not state it; say what "
     "memory holds and cite the source. If it is UNGROUNDED or UNKNOWN, "
     "present it as unverified.\n\n"
-    "Only `recall` results with `fact: true` are facts.\n\n"
+    "Only `recall` results with `fact: true` are facts. If `recall` finds "
+    "nothing, try `fuzzy_recall` before concluding that memory has nothing.\n\n"
     "Before sending a final answer that states facts about the user's world, "
     "call `verify_reply` with your draft. If it is not ok, correct the "
     "draft first.\n\n"
@@ -397,6 +398,31 @@ def create_server(db_path: str, docs_root: str | None = None) -> MCPServer:
         try:
             results = await worker.call_tool(
                 "recall",
+                query=query,
+                limit=limit,
+                include_superseded=include_superseded,
+            )
+        except rules.RuleError as exc:
+            return _error(str(exc))
+        return _ok(results, _recall_summary(results["results"]))
+
+    @server.tool()
+    async def fuzzy_recall(
+        query: Annotated[
+            str, Field(description="Words to search for, typos and partial words allowed.")
+        ],
+        limit: Annotated[
+            int, Field(description="Maximum number of results, from 1 to 50.")
+        ] = 10,
+        include_superseded: Annotated[
+            bool,
+            Field(description="Include memories that have been superseded."),
+        ] = False,
+    ) -> CallToolResult:
+        """Typo-tolerant search. Use when recall finds nothing."""
+        try:
+            results = await worker.call_tool(
+                "fuzzy_recall",
                 query=query,
                 limit=limit,
                 include_superseded=include_superseded,

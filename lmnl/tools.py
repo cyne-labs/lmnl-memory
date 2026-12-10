@@ -10,6 +10,7 @@ writer) holds the store.
 
 from __future__ import annotations
 
+import functools
 import re
 from typing import TYPE_CHECKING
 
@@ -210,6 +211,176 @@ def recall(
 ) -> dict:
     """The ``recall`` tool: full-text search over memory text."""
     return {"results": _recall(store, query, limit=limit, include_superseded=include_superseded)}
+
+
+# Fuzzy recall: Relate's FULLTEXT index supports ``term*`` (prefix) and
+# ``term~N`` (edit distance N), OR-ed across terms. Native search picks
+# candidates; a Python re-rank gives each one a 0..1 score.
+_FUZZY_CANDIDATES = 1000
+_FUZZY_MIN_SCORE = 0.5
+
+
+def _fuzzy_budget(length: int) -> int:
+    """Allowed edit distance for a token of this length."""
+    if length >= 8:
+        return 2
+    if length >= 4:
+        return 1
+    return 0
+
+
+def _edit_distance(a: str, b: str, cap: int) -> int:
+    """Damerau (optimal string alignment) distance, ``cap + 1`` if over."""
+    if abs(len(a) - len(b)) > cap:
+        return cap + 1
+    prev2 = None
+    prev = list(range(len(b) + 1))
+    for i in range(1, len(a) + 1):
+        cur = [i] + [0] * len(b)
+        for j in range(1, len(b) + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+            if (
+                prev2 is not None
+                and i > 1
+                and j > 1
+                and a[i - 1] == b[j - 2]
+                and a[i - 2] == b[j - 1]
+            ):
+                cur[j] = min(cur[j], prev2[j - 2] + 1)
+        prev2, prev = prev, cur
+    return prev[-1]
+
+
+@functools.lru_cache(maxsize=65536)
+def _token_similarity(q: str, t: str) -> float:
+    """0..1: exact 1, prefix (q >= 3 chars) 0.7-1, two-letter abbreviation
+    0.6, close edit 0.5-1, else 0."""
+    if q == t:
+        return 1.0
+    if len(q) >= 3 and t.startswith(q):
+        return 0.7 + 0.3 * len(q) / len(t)
+    if len(q) == 2 and len(t) >= 4 and t[0] == q[0] and q[1] in t[1:]:
+        return 0.6  # abbreviation such as "db" for "database"
+    cap = _fuzzy_budget(len(q))
+    if cap and abs(len(q) - len(t)) <= cap:
+        d = _edit_distance(q, t, cap)
+        if d <= cap:
+            return 1.0 - 0.5 * d / (cap + 1)
+    return 0.0
+
+
+def _fuzzy_score(q_tokens: list[str], text: str) -> float:
+    m_tokens = set(re.findall(r"[a-z0-9]+", rules.normalize(text)))
+    total = 0.0
+    for q in q_tokens:
+        total += max((_token_similarity(q, t) for t in m_tokens), default=0.0)
+    return total / len(q_tokens)
+
+
+def _grounded_for(store: Store, ids: list[str]) -> dict[str, bool]:
+    """Like :func:`_grounded`, but only loads ``ids`` and the memories
+    they derive from (transitively), instead of the whole graph."""
+    memories: dict[str, tuple[str, list[str]]] = {}
+    todo = list(ids)
+    while todo:
+        rows = store.rows(
+            "MATCH (m:Memory) WHERE m.id IN $ids "
+            "OPTIONAL MATCH (m)-[:DERIVED_FROM]->(s:Memory) "
+            "RETURN m.id AS id, m.state AS state, m.superseded AS superseded, "
+            "collect(s.id) AS sources",
+            {"ids": todo},
+        )
+        todo = []
+        for row in rows:
+            state = "superseded" if row["superseded"] else row["state"]
+            sources = list(row["sources"] or ())
+            memories[row["id"]] = (state, sources)
+            todo.extend(src for src in sources if src not in memories)
+        todo = list(dict.fromkeys(t for t in todo if t not in memories))
+    return rules.grounded_map(memories)
+
+
+def _fuzzy_native_query(q_tokens: list[str]) -> str:
+    parts: list[str] = []
+    for q in q_tokens:
+        parts.append(q)
+        if len(q) >= 3:
+            parts.append(q + "*")
+        if len(q) >= 4:
+            parts.append(f"{q}~{2 if len(q) >= 5 else 1}")
+    return " ".join(dict.fromkeys(parts))
+
+
+def _fuzzy_recall(
+    store: Store,
+    query: str,
+    limit: int = 10,
+    include_superseded: bool = False,
+) -> list[dict]:
+    """Typo- and partial-word-tolerant search, same dicts as ``_recall``."""
+    q_tokens = list(
+        dict.fromkeys(re.findall(r"[a-z0-9]+", rules.normalize(
+            "".join(ch if ch.isalnum() or ch.isspace() else " " for ch in query)
+        )))
+    )
+    if not q_tokens:
+        return []
+    if (
+        isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or not 1 <= limit <= 50
+    ):
+        raise rules.RuleError("limit must be an integer from 1 to 50")
+
+    cands = store.rows(
+        "MATCH (m:Memory) "
+        "SEARCH m IN (FULLTEXT INDEX memory_text FOR $q LIMIT $k) "
+        "SCORE AS score RETURN m.id AS id, m.text AS text, "
+        "m.superseded AS superseded",
+        {"q": _fuzzy_native_query(q_tokens), "k": _FUZZY_CANDIDATES},
+    )
+    scored = []
+    for row in cands:
+        if row["superseded"] and not include_superseded:
+            continue
+        score = _fuzzy_score(q_tokens, row["text"])
+        if score >= _FUZZY_MIN_SCORE:
+            scored.append((score, row["id"]))
+    scored.sort(key=lambda sr: (-sr[0], _num_id(sr[1])))
+    scored = scored[:limit]
+    if not scored:
+        return []
+    by_id = {
+        row["id"]: row
+        for row in store.rows(
+            f"MATCH (m:Memory) WHERE m.id IN $ids RETURN {_MEMORY_RETURN}",
+            {"ids": [mid for _, mid in scored]},
+        )
+    }
+    scored = [(score, by_id[mid]) for score, mid in scored]
+    grounded = _grounded_for(store, [row['id'] for _, row in scored])
+    results = []
+    for score, row in scored:
+        entry = _memory_dict(row, grounded)
+        entry["score"] = float(score)
+        entry["fact"] = entry["grounded"] and not entry["superseded"]
+        results.append(entry)
+    return results
+
+
+def fuzzy_recall(
+    store: Store,
+    query: str,
+    limit: int = 10,
+    include_superseded: bool = False,
+) -> dict:
+    """The ``fuzzy_recall`` tool: typo-tolerant search over memory text."""
+    return {
+        "results": _fuzzy_recall(
+            store, query, limit=limit, include_superseded=include_superseded
+        )
+    }
 
 
 def attach_evidence(

@@ -29,7 +29,7 @@ A memory is a **fact** only when it is grounded: `established`, or `derived` fro
 - **Citations are checked.** When a memory cites a document, the server opens the file and refuses the write unless the quoted excerpt is really in it, is long enough to mean something, and (for keyed memories) mentions the value being claimed. Paths must stay inside the project. A checked quote is stored with the time and a SHA-256 digest of the file.
 - **Conflicts are kept, not overwritten.** A new value that conflicts with a fact is stored as `verifiable`, with a note naming the conflict. A fact is replaced only by an explicit `supersedes` with a reason. The old fact stays in the graph with a `SUPERSEDES` edge.
 - **Explain.** Every memory has its evidence, sources and state transitions in the graph.
-- **MCP server.** Five tools: `remember`, `check`, `recall`, `attach_evidence` and `explain`. The agent never gets raw Cypher write access.
+- **MCP server.** Eight tools: `remember`, `check`, `recall`, `fuzzy_recall` (typo-tolerant search), `attach_evidence`, `explain`, `index` and `verify_reply`. The agent never gets raw Cypher write access.
 - **Say-time gate.** A Claude Code `Stop` hook scans the agent's final reply before the turn ends. If the reply states a value that contradicts a grounded fact, the reply is blocked and the agent must correct it.
 
 ## Graph model

@@ -9,7 +9,7 @@ Install (from the repo root, with `.venv` set up):
 Settings (env vars): `LMNL_PYTHON` (default `.venv/Scripts/python`, or `.venv/bin/python` if that exists), `LMNL_DB` (default `data/lmnl-db`), `LMNL_DOCS_ROOT` (default cwd).
 
 What it does:
-- Registers `lmnl_remember`, `lmnl_check`, `lmnl_recall`, `lmnl_attach_evidence`, `lmnl_explain`, `lmnl_index`, `lmnl_verify_reply`.
+- Registers `lmnl_remember`, `lmnl_check`, `lmnl_recall`, `lmnl_fuzzy_recall`, `lmnl_attach_evidence`, `lmnl_explain`, `lmnl_index`, `lmnl_verify_reply`.
 - `before_agent_start`: appends the LMNL rules (`lmnl.cli instructions`) and the memory index to the system prompt.
 - `agent_end`: runs `verify_reply` on the last assistant text. If CONTRADICTED, sends a follow-up "LMNL gate: ..." message asking for a correction. Each reply is gated once; the correction is not gated again.
 

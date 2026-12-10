@@ -386,9 +386,10 @@ def test_served_tools_and_rules(tmp_path):
     first, second = (r["body"] for r in env.up.requests)
     assert names(
         [{"function": t["function"]} for t in first["tools"]]
-    ) == ["lmnl_recall", "lmnl_check", "lmnl_explain", "lmnl_index", "lmnl_remember"]
+    ) == ["lmnl_recall", "lmnl_check", "lmnl_explain", "lmnl_index", "lmnl_remember",
+       "lmnl_fuzzy_recall"]
     assert [t["function"]["name"] for t in second["tools"]][0] == "web_search"
-    assert len(second["tools"]) == 6
+    assert len(second["tools"]) == 7
     remember = first["tools"][4]["function"]
     assert set(remember["parameters"]["properties"]) == {
         "text", "state", "subject", "predicate", "value", "title",

@@ -4,7 +4,7 @@ Paste this block into `AGENTS.md` or the system prompt of a harness that has no 
 
     .venv/Scripts/python -m lmnl.cli --db data/lmnl-db <tool> '<JSON arguments>'
 
-Tools: `remember`, `check`, `recall`, `attach_evidence`, `explain`, `index`, `verify_reply`.
+Tools: `remember`, `check`, `recall`, `fuzzy_recall`, `attach_evidence`, `explain`, `index`, `verify_reply`.
 
 LMNL is your memory, with a burden of proof.
 
@@ -12,7 +12,7 @@ At the start of a task, read the memory index: run the `index` tool. Before answ
 
 Before stating a fact as true, run `check` with its subject, predicate and value, for example `check '{"subject": "payments database", "predicate": "is", "value": "MySQL 8"}'`. If the verdict is CONTRADICTED, do not state it; say what memory holds and cite the source. If it is UNGROUNDED or UNKNOWN, present it as unverified.
 
-Only `recall` results with `fact: true` are facts.
+Only `recall` results with `fact: true` are facts. If `recall` finds nothing, try `fuzzy_recall` before concluding that memory has nothing.
 
 Before sending a final answer that states facts about the user's world, run `verify_reply` with your draft, for example `verify_reply '{"text": "<your draft>"}'`. It exits 1 when the draft is contradicted. If it is not ok, correct the draft first.
 

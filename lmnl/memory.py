@@ -595,6 +595,14 @@ class Memory:
             self._store, query, limit=limit, include_superseded=include_superseded
         )["results"]
 
+    def fuzzy_recall(
+        self, query: str, limit: int = 10, include_superseded: bool = False
+    ) -> list[dict]:
+        """Typo- and partial-word-tolerant search over memory text."""
+        return tools.fuzzy_recall(
+            self._store, query, limit=limit, include_superseded=include_superseded
+        )["results"]
+
     def explain(self, memory_id: str) -> dict:
         """Everything stored about one memory."""
         return tools.explain(self._store, memory_id)

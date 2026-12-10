@@ -66,13 +66,14 @@ GATEWAY_RULES = (
 )
 
 MEMORY_TOOL_NAMES = frozenset(
-    {"remember", "check", "recall", "attach_evidence", "explain", "index", "verify_reply"}
+    {"remember", "check", "recall", "fuzzy_recall", "attach_evidence", "explain",
+     "index", "verify_reply"}
 )
 
 
 # Served tools (phase 12), in this order. attach_evidence and verify_reply
 # are not served: the gateway gates the final reply itself.
-SERVED_TOOLS = ("recall", "check", "explain", "index", "remember")
+SERVED_TOOLS = ("recall", "check", "explain", "index", "remember", "fuzzy_recall")
 _REMEMBER_PARAMS = (
     "text", "state", "subject", "predicate", "value", "title", "evidence",
     "derived_from",
@@ -80,6 +81,7 @@ _REMEMBER_PARAMS = (
 _LOCKED = {"error": "store is locked by another LMNL process"}
 _READ_TOOLS = {
     "recall": tools.recall,
+    "fuzzy_recall": tools.fuzzy_recall,
     "explain": tools.explain,
     "index": tools.index,
 }

@@ -113,6 +113,15 @@ export default function (pi: ExtensionAPI) {
 		}),
 	);
 	register(
+		"fuzzy_recall",
+		"Typo-tolerant search. Use when recall finds nothing.",
+		Type.Object({
+			query: S("Words to search for, typos and partial words allowed."),
+			limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50 })),
+			include_superseded: Type.Optional(Type.Boolean()),
+		}),
+	);
+	register(
 		"attach_evidence",
 		"Attach one piece of evidence to an existing memory. A document or observation can establish an assumption.",
 		Type.Object({
@@ -144,7 +153,7 @@ export default function (pi: ExtensionAPI) {
 	function getPreamble(): Promise<string> {
 		preamble ??= (async () => {
 			const rules = (await field("instructions", "instructions")).replace(
-				/`(remember|check|recall|attach_evidence|explain|index|verify_reply)`/g,
+				/`(remember|check|recall|fuzzy_recall|attach_evidence|explain|index|verify_reply)`/g,
 				"`lmnl_$1`",
 			);
 			const index = await field("index", "index");

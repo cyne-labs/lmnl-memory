@@ -36,6 +36,7 @@ _TOOLS = (
     "remember",
     "check",
     "recall",
+    "fuzzy_recall",
     "attach_evidence",
     "explain",
     "index",
@@ -58,7 +59,7 @@ def main(argv: list[str] | None = None) -> int:
         prog="lmnl",
         description=(
             "The LMNL tools as commands: remember, check, recall, "
-            "attach_evidence, explain, index or verify_reply."
+            "fuzzy_recall, attach_evidence, explain, index or verify_reply."
         ),
     )
     parser.add_argument(
