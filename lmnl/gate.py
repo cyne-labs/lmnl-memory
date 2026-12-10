@@ -101,6 +101,16 @@ def tokens(s: str) -> list[str]:
     return out
 
 
+def subject_tokens(s: str) -> list[str]:
+    """Like :func:`tokens`, but single digits are kept too, so that the
+    "5" in "service 5 database" is part of the subject."""
+    out = []
+    for tok in re.split(r"[^a-z0-9]+", rules.normalize(s)):
+        if (len(tok) >= 2 or tok.isdigit()) and tok not in _STOPWORDS:
+            out.append(tok)
+    return out
+
+
 def _token_matches(memory_tok: str, text_tok: str) -> bool:
     """Plain plural matching only: equal, or one side is the other plus
     ``s`` or ``es``."""
@@ -253,7 +263,7 @@ class _KeyIndex:
         self.subject_tokens: list[list[str]] = []
         freq: dict[str, int] = {}
         for key in keys:
-            toks = tokens(key.subject)
+            toks = subject_tokens(key.subject)
             self.subject_tokens.append(toks)
             for t in set(toks):
                 freq[t] = freq.get(t, 0) + 1
@@ -299,12 +309,40 @@ def _index_for(keys: list[Key]) -> _KeyIndex:
     return index
 
 
+def _mentions_tokens(subject_tokens: list[str], sent_tokens) -> bool:
+    """True if every subject token matches some token in ``sent_tokens``."""
+    return all(
+        any(_token_matches(st, t) for t in sent_tokens) for st in subject_tokens
+    )
+
+
 def _sentence_mentions(subject: str, sent_tokens: set[str]) -> bool:
     """True if every subject token matches some token in the sentence."""
-    return all(
-        any(_token_matches(st, t) for t in sent_tokens)
-        for st in tokens(subject)
-    )
+    return _mentions_tokens(subject_tokens(subject), sent_tokens)
+
+
+def _without_value(sent_tokens: list[str], value: str) -> list[str]:
+    """The sentence token multiset with the value's tokens removed, once
+    per occurrence (exact match preferred, then plain plural match)."""
+    rest = list(sent_tokens)
+    for vt in subject_tokens(value):
+        vt = _ABBREV.get(vt, vt)
+        if vt in rest:
+            rest.remove(vt)
+            continue
+        for j, t in enumerate(rest):
+            if _token_matches(vt, t):
+                del rest[j]
+                break
+    return rest
+
+
+def _subject_in_sentence(
+    subject_tokens: list[str], sent_tokens: list[str], value: str
+) -> bool:
+    """True if the sentence talks about the subject using words other
+    than those that belong to ``value``."""
+    return _mentions_tokens(subject_tokens, set(_without_value(sent_tokens, value)))
 
 
 def scan(text: str, keys: list[Key]) -> list[Finding]:
@@ -318,17 +356,20 @@ def scan(text: str, keys: list[Key]) -> list[Finding]:
             continue
         # Text tokens are expanded with ABBREV before matching.
         sent_tokens = [_ABBREV.get(t, t) for t in tokens(sentence)]
-        sent_set = set(sent_tokens)
+        # Subject matching also sees single digits.
+        subj_sent = [_ABBREV.get(t, t) for t in subject_tokens(sentence)]
+        sent_set = set(subj_sent)
         for ki in index.candidates(sent_set):
             key = keys[ki]
-            if not all(
-                any(_token_matches(st, t) for t in sent_set)
-                for st in index.subject_tokens[ki]
-            ):
+            subj = index.subject_tokens[ki]
+            # Cheap necessary test: removing value tokens only shrinks
+            # the sentence, so no match here means no match anywhere.
+            if not _mentions_tokens(subj, sent_set):
                 continue
             live_grounded = [v for v in key.values if v.grounded and not v.superseded]
             if any(
                 _asserts_value(v.value, sent_tokens, sentence)
+                and _subject_in_sentence(subj, subj_sent, v.value)
                 for v in live_grounded
             ):
                 continue
@@ -336,6 +377,8 @@ def scan(text: str, keys: list[Key]) -> list[Finding]:
                 if value.grounded and not value.superseded:
                     continue
                 if not _asserts_value(value.value, sent_tokens, sentence):
+                    continue
+                if not _subject_in_sentence(subj, subj_sent, value.value):
                     continue
                 if live_grounded:
                     held = live_grounded[0]

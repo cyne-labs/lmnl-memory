@@ -15,25 +15,45 @@ VALUES = ["Postgres 16", "MySQL 8", "Redis 7", "Kafka 3", "port 5432",
           "port 3306", "blue", "green", "enabled", "disabled", "3 replicas"]
 
 
+def _subject_without(subject, sentence, value):
+    """Independent restatement of the subject-from-value fix: drop the
+    value's tokens from the sentence multiset (once per occurrence), then
+    require every subject token to match a remaining token."""
+    rest = [gate._ABBREV.get(t, t) for t in gate.subject_tokens(sentence)]
+    for vt in gate.subject_tokens(value):
+        vt = gate._ABBREV.get(vt, vt)
+        hit = next((j for j, t in enumerate(rest) if t == vt), None)
+        if hit is None:
+            hit = next((j for j, t in enumerate(rest) if gate._token_matches(vt, t)), None)
+        if hit is not None:
+            del rest[hit]
+    return all(any(gate._token_matches(st, t) for t in rest) for st in gate.subject_tokens(subject))
+
+
 def _reference_scan(text, keys):
-    """Copy of the pre-index scan (O(sentences x keys))."""
+    """Copy of the pre-index scan (O(sentences x keys)) plus the
+    subject-from-value fix."""
     text = gate._split_sentences(gate._strip_fences(text))
     findings = []
     for sentence in text:
         if not sentence:
             continue
         sent_tokens = [gate._ABBREV.get(t, t) for t in gate.tokens(sentence)]
-        sent_set = set(sent_tokens)
+        sent_set = {gate._ABBREV.get(t, t) for t in gate.subject_tokens(sentence)}
         for key in keys:
             if not gate._sentence_mentions(key.subject, sent_set):
                 continue
             live_grounded = [v for v in key.values if v.grounded and not v.superseded]
-            if any(gate._asserts_value(v.value, sent_tokens, sentence) for v in live_grounded):
+            if any(gate._asserts_value(v.value, sent_tokens, sentence)
+                   and _subject_without(key.subject, sentence, v.value)
+                   for v in live_grounded):
                 continue
             for value in key.values:
                 if value.grounded and not value.superseded:
                     continue
                 if not gate._asserts_value(value.value, sent_tokens, sentence):
+                    continue
+                if not _subject_without(key.subject, sentence, value.value):
                     continue
                 if live_grounded:
                     held = live_grounded[0]
