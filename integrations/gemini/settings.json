@@ -1,0 +1,46 @@
+{
+  "mcpServers": {
+    "lmnl": {
+      "command": ".venv/Scripts/python",
+      "args": [
+        "-m",
+        "lmnl.mcp_server",
+        "--db",
+        "data/lmnl-db",
+        "--docs-root",
+        "."
+      ],
+      "cwd": "."
+    }
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": ".venv/Scripts/python -m lmnl.hook --harness gemini --event start --db data/lmnl-db",
+            "timeout": 30000
+          }
+        ]
+      }
+    ],
+    "AfterAgent": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": ".venv/Scripts/python -m lmnl.hook --harness gemini --event stop --db data/lmnl-db",
+            "timeout": 30000
+          }
+        ]
+      }
+    ]
+  },
+  "context": {
+    "fileName": [
+      "AGENTS.md",
+      "GEMINI.md"
+    ]
+  }
+}

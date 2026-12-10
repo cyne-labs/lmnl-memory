@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": ".venv/Scripts/python -m lmnl.hook --harness codex --event start --db data/lmnl-db",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": ".venv/Scripts/python -m lmnl.hook --harness codex --event stop --db data/lmnl-db",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

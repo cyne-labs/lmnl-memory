@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": ".venv/Scripts/python -m lmnl.hook --harness antigravity --event start --db data/lmnl-db",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": ".venv/Scripts/python -m lmnl.hook --harness antigravity --event stop --db data/lmnl-db",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

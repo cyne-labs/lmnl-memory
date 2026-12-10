@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "lmnl": {
+      "command": ".venv/Scripts/python",
+      "args": [
+        "-m",
+        "lmnl.mcp_server",
+        "--db",
+        "data/lmnl-db",
+        "--docs-root",
+        "."
+      ],
+      "cwd": "."
+    }
+  }
+}
