@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import os
 import sys
 import time
 import urllib.error
@@ -67,7 +68,19 @@ def _has_lmnl_tools(body: dict) -> bool:
     return False
 
 
-def _inject_text(db: str, body: dict) -> str:
+def _shell_hint(db: str) -> str:
+    """Paragraph telling shell-capable agents how to run the LMNL CLI."""
+    py = sys.executable
+    db_path = os.path.abspath(db)
+    return (
+        "If you can run shell commands, query memory with the LMNL CLI, which prints JSON:\n"
+        f'"{py}" -m lmnl.cli --db "{db_path}" recall "{{\\"query\\": \\"payments database\\"}}"\n'
+        "Other commands: index, check (subject, predicate, value), explain (memory_id). "
+        "Run recall or check before stating a fact."
+    )
+
+
+def _inject_text(db: str, body: dict, shell_hint: bool = False) -> str:
     """Index + rules text, from a fresh read-only store (thread-bound)."""
     store = Store(db, read_only=True)
     try:
@@ -76,6 +89,8 @@ def _inject_text(db: str, body: dict) -> str:
         store.close()
     if _has_lmnl_tools(body):
         return f"{index}\n\n{INSTRUCTIONS}"
+    if shell_hint:
+        return f"{GATEWAY_RULES}\n\n{_shell_hint(db)}\n\n{index}"
     return f"{GATEWAY_RULES}\n\n{index}"
 
 
@@ -179,7 +194,7 @@ def _sse(completion: dict) -> bytes:
     return b"".join(out)
 
 
-def make_handler(db: str, upstream: str):
+def make_handler(db: str, upstream: str, shell_hint: bool = False):
     root = upstream.rstrip("/")
     if root.endswith("/v1"):
         root = root[:-3]
@@ -224,7 +239,7 @@ def make_handler(db: str, upstream: str):
             try:
                 body = json.loads(raw)
                 model = body.get("model", "-")
-                injected = _inject(body, _inject_text(db, body))
+                injected = _inject(body, _inject_text(db, body, shell_hint))
             except Exception as err:
                 print(
                     f"lmnl.gateway failure ({type(err).__name__}); forwarding untouched",
@@ -299,11 +314,13 @@ def make_handler(db: str, upstream: str):
     return Handler
 
 
-def serve(db: str, upstream: str, host: str, port: int) -> ThreadingHTTPServer:
+def serve(
+    db: str, upstream: str, host: str, port: int, shell_hint: bool = False
+) -> ThreadingHTTPServer:
     class Server(ThreadingHTTPServer):
         daemon_threads = True
 
-    return Server((host, port), make_handler(db, upstream))
+    return Server((host, port), make_handler(db, upstream, shell_hint))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -314,6 +331,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--upstream", required=True)
     parser.add_argument("--port", type=int, default=8788)
     parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument(
+        "--shell-hint",
+        action="store_true",
+        help="tell shell-capable agents how to query memory with the LMNL CLI",
+    )
     args = parser.parse_args(argv)
     if args.host not in LOCAL_HOSTS:
         print(
@@ -321,7 +343,9 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
-    server = serve(args.db, args.upstream, args.host, args.port)
+    server = serve(
+        args.db, args.upstream, args.host, args.port, shell_hint=args.shell_hint
+    )
     try:
         server.serve_forever()
     except KeyboardInterrupt:

@@ -10,7 +10,9 @@ An OpenAI-compatible proxy for harnesses with no hooks but a settable base URL
 
 ## Run
 
-    python -m lmnl.gateway --db PATH --upstream http://localhost:11434/v1 [--port 8788]
+    python -m lmnl.gateway --db PATH --upstream http://localhost:11434/v1 [--port 8788] [--shell-hint]
+
+`--shell-hint` (off by default) also tells shell-only agents such as mini-SWE-agent how to query memory with the LMNL CLI.
 
 Then point the harness at it:
 

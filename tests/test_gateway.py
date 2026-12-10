@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import sys
 import threading
 import urllib.error
 import urllib.request
@@ -107,8 +109,8 @@ class Upstream:
 
 
 class Gateway:
-    def __init__(self, db: str, upstream: str) -> None:
-        self.server = gateway.serve(db, upstream, "127.0.0.1", 0)
+    def __init__(self, db: str, upstream: str, shell_hint: bool = False) -> None:
+        self.server = gateway.serve(db, upstream, "127.0.0.1", 0, shell_hint)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
 
@@ -135,9 +137,9 @@ def ask(text="what is the payments database?", **extra) -> dict:
 
 
 class Env:
-    def __init__(self, tmp_path, responses, db=None):
+    def __init__(self, tmp_path, responses, db=None, shell_hint=False):
         self.up = Upstream(responses)
-        self.gw = Gateway(db or build_db(tmp_path), self.up.url)
+        self.gw = Gateway(db or build_db(tmp_path), self.up.url, shell_hint)
 
     def __enter__(self):
         return self
@@ -262,6 +264,49 @@ def test_streaming_gated_content(tmp_path):
         chunks = [json.loads(e) for e in parse_sse(data)[:-1]]
         text = "".join(c["choices"][0]["delta"].get("content", "") for c in chunks)
         assert text == "Memory holds MySQL 8."
+
+
+def test_shell_hint_exact_text(tmp_path):
+    db = build_db(tmp_path)
+    db_path = os.path.abspath(db)
+    with Env(tmp_path, [completion("Hello.")], db=db, shell_hint=True) as env:
+        env.gw.post(ask())
+        system = env.up.requests[0]["body"]["messages"][0]["content"]
+    line = (
+        f'"{sys.executable}" -m lmnl.cli --db "{db_path}" '
+        'recall "{\\"query\\": \\"payments database\\"}"'
+    )
+    hint = (
+        "If you can run shell commands, query memory with the LMNL CLI, which prints JSON:\n"
+        + line
+        + "\nOther commands: index, check (subject, predicate, value), explain (memory_id). "
+        "Run recall or check before stating a fact."
+    )
+    assert f"{gateway.GATEWAY_RULES}\n\n{hint}\n\n" in system
+    assert system.index(hint) < system.index("LMNL memory index")
+
+
+def test_shell_hint_flag_on_and_off(tmp_path):
+    db = build_db(tmp_path)
+    db_path = os.path.abspath(db)
+    with Env(tmp_path, [completion("Hello.")], db=db, shell_hint=True) as env:
+        env.gw.post(ask())
+        on = env.up.requests[0]["body"]["messages"][0]["content"]
+    assert "-m lmnl.cli" in on
+    assert db_path in on
+    with Env(tmp_path, [completion("Hello.")], db=db) as env:
+        env.gw.post(ask())
+        off = env.up.requests[0]["body"]["messages"][0]["content"]
+    assert "-m lmnl.cli" not in off
+    assert db_path not in off
+
+
+def test_shell_hint_not_added_with_lmnl_tools(tmp_path):
+    tools = [{"type": "function", "function": {"name": "lmnl_recall", "parameters": {}}}]
+    with Env(tmp_path, [completion("Hello.")], shell_hint=True) as env:
+        env.gw.post(ask(tools=tools))
+        system = env.up.requests[0]["body"]["messages"][0]["content"]
+    assert "-m lmnl.cli" not in system
 
 
 def test_authorization_forwarded(tmp_path):
