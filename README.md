@@ -108,6 +108,25 @@ Every check the agent made, and what it was checked against:
 relate -d data/demo-db --read-only "MATCH (c:Check)-[:CITES]->(m:Memory) RETURN c.id AS check, c.verdict AS verdict, c.value AS claimed, m.text AS cited ORDER BY check"
 ```
 
+## Use with any agent
+
+LMNL is a Python library with an MCP server and a JSON CLI (`python -m lmnl.cli --db data/lmnl-db <tool> '<JSON>'`). Each harness gets a thin adapter in `integrations/`; adapters hold no memory logic.
+
+| Harness | Tools via | Index | Reply gate |
+|---|---|---|---|
+| Claude Code | MCP (`.mcp.json`) | SessionStart hook | Stop hook, enforced (live-tested) |
+| Codex | MCP (`integrations/codex`) | SessionStart hook | Stop hook, enforced (vendor docs, not live-tested) |
+| Gemini CLI | MCP (`integrations/gemini`) | SessionStart hook | AfterAgent hook, enforced (vendor docs, not live-tested) |
+| Antigravity | MCP (`integrations/antigravity`) | SessionStart hook | Stop hook, enforced (vendor docs, not live-tested) |
+| opencode | MCP (`opencode.json`, `codemode: false`) | `lmnl://index` and the `index` tool; no plugin | By tool only: the model is told to call `verify_reply` |
+| pi | Extension (`integrations/pi/lmnl.ts`) | Added to the system prompt | `agent_end` follow-up (written to pi docs, not run) |
+| Cursor | MCP (`integrations/cursor`) | `index` tool | By tool only (untested) |
+| Any MCP client | MCP (`python -m lmnl.mcp_server`) | `lmnl://index` and `index` | By tool only |
+| mini-SWE-agent, aider, CI, any shell | `lmnl.cli` plus `integrations/AGENTS.lmnl.md` | `lmnl.cli index` | By tool only; `verify_reply` exits 1 when contradicted, so CI can gate on it |
+| OpenAI-compatible clients | Gateway (`integrations/gateway`) | Injected into requests | Reply gate in the proxy |
+
+See each folder's README for install steps and what is assumed.
+
 ## The demo story
 
 The team's payments database is Postgres 16, according to ADR-007. In chat, someone says it moved to MySQL. The agent saves that rumour five times, asking for `established` each time. It stays an `assumption` because its only evidence is chat. `check` returns `CONTRADICTED` and cites ADR-007. Then the real migration document arrives. It supersedes the Postgres fact, and a backup procedure derived from that fact (`pg_dump`) loses its grounding. Finally, the agent drafts a reply that still says Postgres 16, and the gate blocks it.
