@@ -120,3 +120,45 @@ Add a section "Use with any agent". Include a table: harness, then how memory re
   - `demo.seed --reset` then `demo.run_demo` on `data/demo-db` (9/9);
   - `demo.run_onboarding --db data/onboarding-db` (7/7).
 - Do not commit. End with a short change list and deviations.
+
+## Part C: one hook module for every hook-capable harness
+
+Codex, Gemini CLI and Antigravity all have hooks shaped like Claude Code's: a command, JSON on stdin, and a JSON decision on stdout. So the reply gate and the index can be enforced in all of them with one module and a per-harness flag. These formats come from each vendor's official docs (fetched 2026-12-10). Sections below marked "not stated" were not in those docs.
+
+### C1. `lmnl/hook.py`
+
+`python -m lmnl.hook --harness {claude,codex,gemini,antigravity} --event {start,stop} --db PATH`
+
+- `lmnl/hook_stop.py` and `lmnl/hook_session.py` become thin wrappers that call `lmnl.hook` with `--harness claude`. Their behaviour and output must stay identical, and their existing tests must pass unchanged.
+- **start:** print the index in the harness's context-injection shape:
+  - claude, codex: `{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": INDEX}}`. For codex, this shape is assumed to mirror its Stop format; mark it in the README as "assumed".
+  - gemini: the same shape, on its `SessionStart` event.
+  - antigravity: `{"injectSteps": [{"systemMessage": INDEX}]}`. Field details are only partly stated, so mark it "assumed".
+- **stop:** find the last assistant text:
+  - claude: the existing transcript logic, or `last_assistant_message` when present;
+  - codex: `last_assistant_message`;
+  - gemini: `prompt_response`;
+  - antigravity: not in the payload. Read `transcriptPath` if it is a JSON or JSONL file you can parse. Otherwise allow the reply.
+
+  Run the shared `verify_reply` function on that text. If a finding is CONTRADICTED, print:
+  - claude, codex: `{"decision": "block", "reason": R}`;
+  - gemini: `{"decision": "deny", "reason": R}`;
+  - antigravity: `{"decision": "continue", "reason": R}`.
+
+  R is the existing hook_stop reason text.
+- **Loop guard:** if the payload has `stop_hook_active: true` (claude, codex, gemini) or `continuationActive: true` (antigravity), allow without checking. The agent already had one correction.
+- **Failure:** any failure prints nothing, writes one line to stderr and exits 0. The hook never breaks a session.
+- **Tests:** add `tests/test_hook.py` with fixture payloads for each harness:
+  - a contradicted reply gives the right block shape;
+  - a clean reply prints nothing;
+  - the loop guard allows the reply;
+  - garbage stdin exits 0.
+
+### C2. Config files in `integrations/`
+
+- `integrations/codex/hooks.json`: Stop and SessionStart, both `{"type": "command", "command": "<python> -m lmnl.hook --harness codex ...", "timeout": 30}`, in the shape `{"hooks": {"Stop": [{"hooks": [...]}]}}`. Copy it to `.codex/hooks.json`.
+- `integrations/codex/config.toml`: `[mcp_servers.lmnl]` with `command`, `args` and `cwd`.
+- `integrations/gemini/settings.json`: `mcpServers.lmnl` (command, args, cwd), plus `hooks` for `SessionStart` and `AfterAgent`, plus `"context": {"fileName": ["AGENTS.md", "GEMINI.md"]}`. Note: the Gemini docs say Gemini CLI was replaced by Antigravity CLI on 2026-06-18.
+- `integrations/antigravity/mcp_config.json` goes to `.agents/mcp_config.json`, with `mcpServers.lmnl` (command, args, cwd). `integrations/antigravity/hooks.json` goes to `.agents/hooks.json`, with SessionStart and Stop.
+- Cursor: MCP snippet only (`.cursor/mcp.json`, `mcpServers` shape), marked "untested; hooks not documented here".
+- Each folder's README: where to copy the files, and what is enforced versus assumed.
