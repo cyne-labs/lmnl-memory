@@ -36,6 +36,16 @@ def _normalize_quote(text: str) -> str:
     return text.strip()
 
 
+# Control characters (including \n, \r, \t) and Unicode line separators.
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+
+
+def _squash(text: str) -> str:
+    """Casefold and drop everything but letters and digits, so a value
+    cannot hide in a title behind spacing or punctuation."""
+    return re.sub(r"[\W_]+", "", text.casefold())
+
+
 _TOKEN = re.compile(r"[a-z0-9]+")
 _DIGITS = re.compile(r"\d+")
 
@@ -355,15 +365,25 @@ class Memory:
         """Store a memory, or count a repetition of one already known."""
         if not isinstance(text, str) or not text.strip():
             raise rules.RuleError("text must be a non-empty string")
+        for name, label in (
+            ("title", title),
+            ("subject", subject),
+            ("predicate", predicate),
+        ):
+            if isinstance(label, str) and _CONTROL.search(label):
+                raise rules.RuleError(
+                    f"{name} must not contain control characters or line breaks"
+                )
         if title is not None:
             title = title.strip()
             if not title:
                 title = None
             if title is not None:
                 if len(title) > 80:
-                    raise ValueError("title must be at most 80 characters")
-                if value is not None and value.casefold() in title.casefold():
-                    raise ValueError(
+                    raise rules.RuleError("title must be at most 80 characters")
+                value_key = _squash(value) if isinstance(value, str) else ""
+                if value_key and value_key in _squash(title):
+                    raise rules.RuleError(
                         "title must describe the memory, not state its value"
                     )
         parts = (subject, predicate, value)

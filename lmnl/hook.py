@@ -280,6 +280,25 @@ def _stop(harness: str, payload: dict, db: str) -> int:
     return 0
 
 
+class _ArgError(Exception):
+    """A command-line argument error; the hook allows and exits 0."""
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str):  # argparse would exit 2
+        raise _ArgError(message)
+
+
+def parse_args(parser: argparse.ArgumentParser, argv) -> argparse.Namespace | None:
+    """Parse ``argv``; on any argument error write one stderr line and
+    return None, so a misconfigured hook never breaks the session."""
+    try:
+        return parser.parse_args(argv)
+    except _ArgError as exc:
+        _warn(f"bad arguments: {exc}")
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     # Never crash on non-UTF-8 bytes in the hook's I/O.
     try:
@@ -287,13 +306,15 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(errors="replace")
     except Exception:
         pass
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog="lmnl.hook", description="LMNL hook for hook-capable harnesses"
     )
     parser.add_argument("--harness", required=True, choices=HARNESSES)
     parser.add_argument("--event", required=True, choices=("start", "stop"))
     parser.add_argument("--db", required=True, help="path to the Relate store")
-    args = parser.parse_args(argv)
+    args = parse_args(parser, argv)
+    if args is None:
+        return 0
     try:
         raw = sys.stdin.read()
     except Exception as exc:

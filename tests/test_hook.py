@@ -144,3 +144,27 @@ def test_antigravity_json_document_transcript(tmp_path):
     )
     result = _run("antigravity", "stop", db, json.dumps({"transcriptPath": str(path)}))
     assert json.loads(result.stdout)["decision"] == "continue"
+
+
+@pytest.mark.parametrize(
+    "module,args",
+    [
+        ("lmnl.hook", []),
+        ("lmnl.hook", ["--harness", "nope", "--event", "stop", "--db", "x"]),
+        ("lmnl.hook_stop", []),
+        ("lmnl.hook_session", []),
+        ("lmnl.hook_session", ["--bogus"]),
+    ],
+)
+def test_bad_or_missing_arguments_exit_zero_with_one_stderr_line(module, args):
+    result = subprocess.run(
+        [sys.executable, "-m", module, *args],
+        input="{}",
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        timeout=60,
+    )
+    assert result.returncode == 0
+    assert result.stdout == ""
+    assert len(result.stderr.strip().splitlines()) == 1

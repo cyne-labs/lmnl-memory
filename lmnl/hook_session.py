@@ -7,18 +7,17 @@ payload, the decision and the failure rules.
 
 from __future__ import annotations
 
-import argparse
-import sys
-
 from . import hook
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
+    parser = hook._Parser(
         prog="lmnl.hook_session", description="Claude Code SessionStart hook for the LMNL index"
     )
     parser.add_argument("--db", required=True, help="path to the Relate store")
-    args = parser.parse_args(argv)
+    args = hook.parse_args(parser, argv)
+    if args is None:
+        return 0
     return hook.main(["--harness", "claude", "--event", "start", "--db", args.db])
 
 

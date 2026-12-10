@@ -11,6 +11,7 @@ facts without calling ``check``. The index says *where* to look, never
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 
 from . import rules
@@ -18,6 +19,9 @@ from .store import Store
 
 # Words of the untitled unkeyed memory text used as its label.
 _UNKEYED_TITLE_WORDS = 8
+
+# Longest label printed for any user-supplied text.
+_LABEL_MAX = 80
 
 # The header and the end-of-truncation note.
 _HEADER_PREFIX = "LMNL memory index ({memories} memories, {facts} facts). "
@@ -35,12 +39,27 @@ def _num_id(identifier: str) -> tuple[str, int]:
         return (str(identifier), 0)
 
 
+def _label(text: object) -> str:
+    """Make user-supplied text safe to print in the index.
+
+    Whitespace and control characters (newlines included) collapse to one
+    space, so a label can never start a line of its own; ``"`` becomes
+    ``'`` so it cannot close the quoted label early; the result is cut to
+    80 characters with an ellipsis. The index is injected into prompts.
+    """
+    text = re.sub(r"[\s\x00-\x1f\x7f-\x9f]+", " ", str(text)).strip()
+    text = text.replace('"', "'")
+    if len(text) > _LABEL_MAX:
+        text = text[: _LABEL_MAX - 1].rstrip() + "…"
+    return text
+
+
 def _unkeyed_label(text: str) -> str:
     """The first 8 words of ``text``, with an ellipsis if it is cut."""
     words = text.split()
     if len(words) <= _UNKEYED_TITLE_WORDS:
-        return " ".join(words)
-    return " ".join(words[:_UNKEYED_TITLE_WORDS]) + " …"
+        return _label(" ".join(words))
+    return _label(" ".join(words[:_UNKEYED_TITLE_WORDS]) + " …")
 
 
 def _status(state: str, superseded: bool, grounded: bool) -> str:
@@ -112,14 +131,16 @@ def build_index(store: Store, limit: int = 60) -> str:
             for row in entries:
                 part = f"{row['id']} {_status(row['state'], row['superseded'], grounded.get(row['id'], False))}"
                 if row["title"] is not None:
-                    part += f" \"{row['title']}\""
+                    part += f" \"{_label(row['title'])}\""
                 parts.append(part)
-            lines.append(f"{subject}: {predicate} ({'; '.join(parts)})")
+            lines.append(
+                f"{_label(subject)}: {_label(predicate)} ({'; '.join(parts)})"
+            )
 
     for row in sorted(unkeyed, key=lambda row: _num_id(row["id"])):
         if row["superseded"]:
             continue
-        label = row["title"] if row["title"] is not None else _unkeyed_label(row["text"])
+        label = _label(row["title"]) if row["title"] is not None else _unkeyed_label(row["text"])
         lines.append(
             f"unkeyed: {row['id']} "
             f"{_status(row['state'], row['superseded'], grounded.get(row['id'], False))} "
