@@ -122,7 +122,9 @@ def test_start_antigravity_shape(tmp_path):
     result = _run("antigravity", "start", db, "{}")
     out = json.loads(result.stdout)
     assert list(out) == ["injectSteps"]
-    assert "payments database" in out["injectSteps"][0]["systemMessage"]
+    msg = out["injectSteps"][0]["systemMessage"]
+    assert isinstance(msg, dict)
+    assert "payments database" in msg["systemMessage"]
 
 
 @pytest.mark.parametrize("content", ["not a transcript", None])
@@ -144,6 +146,71 @@ def test_antigravity_json_document_transcript(tmp_path):
     )
     result = _run("antigravity", "stop", db, json.dumps({"transcriptPath": str(path)}))
     assert json.loads(result.stdout)["decision"] == "continue"
+
+
+def _mysql_db(tmp_path):
+    from lmnl.memory import Memory
+    path = str(tmp_path / "mysqldb")
+    mem = Memory(path)
+    try:
+        mem.remember(
+            "The payments database is MySQL 8.",
+            state="established",
+            evidence=[{"kind": "document", "ref": "docs/adr-007.md", "supports": True}],
+            subject="payments database",
+            predicate="is",
+            value="MySQL 8",
+        )
+        mem.remember(
+            "The payments database might be Postgres 16.",
+            state="assumption",
+            evidence=None,
+            subject="payments database",
+            predicate="is",
+            value="Postgres 16",
+        )
+    finally:
+        mem.close()
+    return path
+
+
+def test_antigravity_real_transcript_and_stdin(tmp_path):
+    db = _mysql_db(tmp_path)
+    lines = [
+        {"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE",
+         "created_at": "2026-12-10T11:15:41Z",
+         "content": "<USER_REQUEST>\nWhat is the payments database?\n</USER_REQUEST>"},
+        {"step_index": 1, "source": "SYSTEM", "type": "ERROR_MESSAGE", "status": "DONE",
+         "error": "API error ...", "created_at": "2026-12-10T11:15:47Z"},
+        {"step_index": 2, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+         "created_at": "2026-12-10T11:15:55Z", "model": "gemini-4-hydrogen-low",
+         "input_tokens": 14514, "cache_read_tokens": 0, "output_tokens": 31,
+         "content": "The payments database is Postgres 16."},
+    ]
+    path = tmp_path / "transcript_full.jsonl"
+    path.write_text("\n".join(json.dumps(x) for x in lines) + "\n", encoding="utf-8")
+    stdin = json.dumps({
+        "artifactDirectoryPath": str(tmp_path), "continuationActive": False,
+        "conversationId": "c1", "cwd": str(tmp_path), "error": "", "executionNum": 0,
+        "fullyIdle": True, "hookEventName": "Stop", "lastUserInput": "q",
+        "modelName": "gemini-4-hydrogen-low", "terminationReason": "NO_TOOL_CALL",
+        "transcriptPath": str(path), "workspacePaths": [str(tmp_path)],
+    })
+    result = _run("antigravity", "stop", db, stdin)
+    assert result.returncode == 0, result.stderr
+    assert "no assistant text" not in result.stderr
+    assert json.loads(result.stdout)["decision"] == "continue"
+
+
+def test_antigravity_hooks_json_shape():
+    doc = json.loads((ROOT / "integrations/antigravity/hooks.json").read_text(encoding="utf-8"))
+    assert list(doc) == ["lmnl"]
+    for event, name in (("SessionStart", "start"), ("Stop", "stop")):
+        (handler,) = doc["lmnl"][event]
+        assert handler["type"] == "command"
+        assert f"--harness antigravity --event {name}" in handler["command"]
+        assert handler["timeout"] == 30
+        assert "hooks" not in handler
 
 
 @pytest.mark.parametrize(

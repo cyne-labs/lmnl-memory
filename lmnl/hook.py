@@ -171,6 +171,15 @@ def _antigravity_text(path: str) -> str | None:
         else:
             entries = [doc]
     for entry in reversed(entries):
+        if (
+            isinstance(entry, dict)
+            and entry.get("source") == "MODEL"
+            and entry.get("type") == "PLANNER_RESPONSE"
+            and isinstance(entry.get("content"), str)
+            and entry["content"].strip()
+        ):
+            return entry["content"]
+    for entry in reversed(entries):
         if isinstance(entry, dict):
             text = _entry_text(entry)
             if text:
@@ -227,7 +236,7 @@ def _start(harness: str, db: str) -> int:
     finally:
         store.close()
     if harness == "antigravity":
-        print(json.dumps({"injectSteps": [{"systemMessage": index}]}))
+        print(json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": index}}]}))
         return 0
     print(
         json.dumps(
