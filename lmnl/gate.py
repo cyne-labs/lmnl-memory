@@ -226,12 +226,77 @@ def load_keys(store: Store) -> list[Key]:
                 refs=refs,
             )
         )
-    keys = []
+    keys = KeyList()
     for key in sorted(groups):
         subject, predicate = key.split(" | ", 1)
         values = tuple(sorted(groups[key], key=lambda v: _num_id(v.memory_id)))
         keys.append(Key(subject=subject, predicate=predicate, values=values))
     return keys
+
+
+class KeyList(list):
+    """List of keys returned by ``load_keys``; carries a lazily built
+    subject-token index so repeated ``scan`` calls skip the full loop."""
+
+    _index: "_KeyIndex | None" = None
+    _snapshot: tuple = ()
+
+
+class _KeyIndex:
+    """Inverted index: one anchor subject token per key -> key positions.
+    Keys with no subject tokens match every sentence and are always
+    candidates."""
+
+    def __init__(self, keys: list[Key]):
+        self.by_anchor: dict[str, list[int]] = {}
+        self.always: list[int] = []
+        self.subject_tokens: list[list[str]] = []
+        freq: dict[str, int] = {}
+        for key in keys:
+            toks = tokens(key.subject)
+            self.subject_tokens.append(toks)
+            for t in set(toks):
+                freq[t] = freq.get(t, 0) + 1
+        for i, toks in enumerate(self.subject_tokens):
+            if not toks:
+                self.always.append(i)
+            else:
+                # Rarest token as anchor keeps buckets small.
+                anchor = min(toks, key=lambda t: (freq[t], -len(t)))
+                self.by_anchor.setdefault(anchor, []).append(i)
+
+    def candidates(self, sent_set: set[str]) -> list[int]:
+        found = set(self.always)
+        get = self.by_anchor.get
+        for t in sent_set:
+            # every memory token m with _token_matches(m, t)
+            variants = [t, t + "s", t + "es"]
+            if t.endswith("s"):
+                variants.append(t[:-1])
+            if t.endswith("es"):
+                variants.append(t[:-2])
+            for m in variants:
+                hit = get(m)
+                if hit:
+                    found.update(hit)
+        return sorted(found)
+
+
+_last_plain: tuple[tuple, _KeyIndex] | None = None
+
+
+def _index_for(keys: list[Key]) -> _KeyIndex:
+    global _last_plain
+    if isinstance(keys, KeyList):
+        if keys._index is None or keys._snapshot != tuple(keys):
+            keys._snapshot = tuple(keys)
+            keys._index = _KeyIndex(keys)
+        return keys._index
+    if _last_plain is not None and _last_plain[0] == tuple(keys):
+        return _last_plain[1]
+    index = _KeyIndex(keys)
+    _last_plain = (tuple(keys), index)
+    return index
 
 
 def _sentence_mentions(subject: str, sent_tokens: set[str]) -> bool:
@@ -247,14 +312,19 @@ def scan(text: str, keys: list[Key]) -> list[Finding]:
     text order, deduplicated."""
     text = _split_sentences(_strip_fences(text))
     findings: list[Finding] = []
+    index = _index_for(keys)
     for sentence in text:
         if not sentence:
             continue
         # Text tokens are expanded with ABBREV before matching.
         sent_tokens = [_ABBREV.get(t, t) for t in tokens(sentence)]
         sent_set = set(sent_tokens)
-        for key in keys:
-            if not _sentence_mentions(key.subject, sent_set):
+        for ki in index.candidates(sent_set):
+            key = keys[ki]
+            if not all(
+                any(_token_matches(st, t) for t in sent_set)
+                for st in index.subject_tokens[ki]
+            ):
                 continue
             live_grounded = [v for v in key.values if v.grounded and not v.superseded]
             if any(
