@@ -35,7 +35,7 @@ An OpenAI-compatible proxy for harnesses with no hooks but a settable base URL
   `lmnl_remember` return an error result to the model; the request still
   completes.
 
-`--shell-hint` (off by default) also tells shell-only agents such as mini-SWE-agent how to query memory with the LMNL CLI.
+`--shell-hint` (off by default) also tells shell-only agents such as mini-SWE-agent how to query memory with the LMNL CLI. For agents that parse actions from plain text (mini-SWE-agent), use `--no-serve-tools --shell-hint`: in a live test with a local 27B model, served tool definitions made the model mix tool-call markup into its text actions. With `--no-serve-tools --shell-hint` it ran `lmnl.cli recall`, found the grounded fact, and submitted the right answer.
 
 Then point the harness at it:
 
