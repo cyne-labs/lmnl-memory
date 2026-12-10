@@ -299,3 +299,11 @@ def test_cli_output_matches_mcp_output(tmp_path):
                 assert strip(cli_body) == strip(mcp_body), tool
 
     asyncio.run(scenario())
+
+
+def test_cli_instructions_prints_the_mcp_rules(tmp_path):
+    from lmnl.mcp_server import INSTRUCTIONS
+
+    result = cli(tmp_path / "db", "instructions")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {"instructions": INSTRUCTIONS}

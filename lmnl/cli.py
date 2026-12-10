@@ -81,8 +81,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "tool",
-        choices=_TOOLS,
-        help="The tool to run.",
+        choices=_TOOLS + ("instructions",),
+        help="The tool to run. (instructions, not a memory tool, prints "
+        "the MCP server's INSTRUCTIONS text.)",
     )
     parser.add_argument(
         "json",
@@ -92,6 +93,13 @@ def main(argv: list[str] | None = None) -> int:
         "from stdin.",
     )
     args = parser.parse_args(argv)
+
+    if args.tool == "instructions":
+        # Hidden: lets adapters without MCP reuse the server's rules text.
+        from .mcp_server import INSTRUCTIONS
+
+        _print_json({"instructions": INSTRUCTIONS})
+        return 0
 
     if args.json is None:
         raw = "{}"
