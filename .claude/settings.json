@@ -1,5 +1,15 @@
 {
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && \"$CLAUDE_PROJECT_DIR/.venv/Scripts/python\" -m lmnl.hook_session --db data/lmnl-db"
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [

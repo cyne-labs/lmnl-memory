@@ -1,8 +1,9 @@
-"""LMNL's MCP server: five tools over stdio, and the only writer to memory.
+"""LMNL's MCP server: six tools over stdio, and the only writer to memory.
 
-The server exposes ``remember``, ``check``, ``recall``, ``attach_evidence`` and
-``explain``. There is deliberately no raw Cypher tool: every write goes
-through :class:`lmnl.memory.Memory`, so the verification rules apply.
+The server exposes ``remember``, ``check``, ``recall``, ``attach_evidence``,
+``explain`` and ``index``. There is deliberately no raw Cypher tool: every
+write goes through :class:`lmnl.memory.Memory`, so the verification rules
+apply.
 
 A ``Memory`` (and the Relate connection inside it) belongs to the thread that
 created it, while the MCP runtime invokes tools from the event loop.  All
@@ -27,18 +28,27 @@ from mcp.types import CallToolResult, TextContent
 from pydantic import Field
 
 from . import rules
+from .index import build_index
 from .memory import Memory
 
 INSTRUCTIONS = (
-    "LMNL is your memory, with a burden of proof. Save anything worth "
-    "remembering with `remember`. A memory only counts as established when a "
-    "real source (a document or an observation, never your own generated "
-    "text) supports it; otherwise it is kept as an assumption, however often "
-    "it is repeated. Before you state a fact about the user's world as true, "
-    "call `check` with its subject, predicate and value. If the verdict is "
-    "CONTRADICTED, do not state it; say what memory holds and cite the "
-    "source. If it is UNGROUNDED or UNKNOWN, present it as unverified. Use "
-    "`recall` to look things up; only results with `fact: true` are facts. "
+    "LMNL is your memory, with a burden of proof.\n\n"
+    "At the start of a task, read the memory index (given at session start, "
+    "or call `index`). Before answering anything about the user's world, "
+    "call `recall` for the relevant subject. Skip that only if the same "
+    "information is already fresh in this session: you read it from its "
+    "source this session, or an earlier `recall` or `check` this session "
+    "returned it.\n\n"
+    "Before stating a fact as true, call `check` with its subject, predicate "
+    "and value. If the verdict is CONTRADICTED, do not state it; say what "
+    "memory holds and cite the source. If it is UNGROUNDED or UNKNOWN, "
+    "present it as unverified.\n\n"
+    "Only `recall` results with `fact: true` are facts.\n\n"
+    "Save anything worth remembering with `remember`, with a short `title` "
+    "saying what it is about. A memory only counts as established when a "
+    "real source supports it: a document you quote exactly, or your own "
+    "observation. Never your own generated text. Repeating a claim does not "
+    "make it established.\n\n"
     "Use `explain` to show why a memory is in its state."
 )
 
@@ -91,6 +101,15 @@ class _MemoryWorker:
     async def call(self, method: str, /, *args: Any, **kwargs: Any) -> Any:
         """Run one ``Memory`` method on the worker thread and await it."""
         future = self._executor_for_call().submit(self._call, method, args, kwargs)
+        return await asyncio.wrap_future(future)
+
+    def _build_index(self) -> str:
+        """Build the index over the worker's own store, on the worker thread."""
+        return build_index(self._memory_on_worker()._store)
+
+    async def call_index(self) -> str:
+        """Build the memory index on the worker thread and await it."""
+        future = self._executor_for_call().submit(self._build_index)
         return await asyncio.wrap_future(future)
 
     def _close_memory(self) -> None:
@@ -282,6 +301,16 @@ def create_server(db_path: str, docs_root: str | None = None) -> MCPServer:
             str | None,
             Field(description="Why the superseded memory is being replaced."),
         ] = None,
+        title: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "One-line brief of what this memory is about, without its "
+                    "value (e.g. 'deploy day preference'). Shown in the memory "
+                    "index."
+                )
+            ),
+        ] = None,
     ) -> CallToolResult:
         """Store a memory or count a repetition.
 
@@ -301,6 +330,7 @@ def create_server(db_path: str, docs_root: str | None = None) -> MCPServer:
                 derived_from=derived_from,
                 supersedes=supersedes,
                 reason=reason,
+                title=title,
             )
         except rules.RuleError as exc:
             return _error(str(exc))
@@ -421,6 +451,18 @@ def create_server(db_path: str, docs_root: str | None = None) -> MCPServer:
         except rules.RuleError as exc:
             return _error(str(exc))
         return _ok(result, _attach_summary(result))
+
+    @server.tool()
+    async def index() -> CallToolResult:
+        """Table of contents of memory: subjects, predicates and memory ids, without values.
+
+        Call at the start of a task, then recall or check what you need.
+        """
+        try:
+            text = await worker.call_index()
+        except rules.RuleError as exc:
+            return _error(str(exc))
+        return _ok({"index": text}, text)
 
     @server.tool()
     async def explain(

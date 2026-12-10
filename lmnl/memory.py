@@ -22,7 +22,8 @@ from .store import Store
 _MEMORY_RETURN = (
     "m.id AS id, m.text AS text, m.state AS state, m.superseded AS superseded, "
     "m.seen AS seen, m.subject AS subject, m.predicate AS predicate, "
-    "m.value AS value, m.created_at AS created_at, m.key AS key"
+    "m.value AS value, m.created_at AS created_at, m.key AS key, "
+    "m.title AS title"
 )
 
 
@@ -226,6 +227,7 @@ class Memory:
             "predicate": row["predicate"],
             "value": row["value"],
             "created_at": row["created_at"],
+            "title": row["title"],
         }
 
     def _evidence_rows(self, memory_id: str) -> list[dict]:
@@ -393,10 +395,22 @@ class Memory:
         derived_from: list[str] | None = None,
         supersedes: str | None = None,
         reason: str | None = None,
+        title: str | None = None,
     ) -> dict:
         """Store a memory, or count a repetition of one already known."""
         if not isinstance(text, str) or not text.strip():
             raise rules.RuleError("text must be a non-empty string")
+        if title is not None:
+            title = title.strip()
+            if not title:
+                title = None
+            if title is not None:
+                if len(title) > 80:
+                    raise ValueError("title must be at most 80 characters")
+                if value is not None and value.casefold() in title.casefold():
+                    raise ValueError(
+                        "title must describe the memory, not state its value"
+                    )
         parts = (subject, predicate, value)
         given = [part is not None for part in parts]
         if any(given) and not all(given):
@@ -428,11 +442,18 @@ class Memory:
                     )
                 rules.check_repeat(existing["state"], state)
                 seen = int(existing["seen"]) + 1
-                self._store.run(
-                    "MATCH (m:Memory {id: $id}) "
-                    "SET m.seen = $seen, m.updated_at = $at",
-                    {"id": existing["id"], "seen": seen, "at": now},
-                )
+                if title is not None:
+                    self._store.run(
+                        "MATCH (m:Memory {id: $id}) "
+                        "SET m.seen = $seen, m.updated_at = $at, m.title = $title",
+                        {"id": existing["id"], "seen": seen, "at": now, "title": title},
+                    )
+                else:
+                    self._store.run(
+                        "MATCH (m:Memory {id: $id}) "
+                        "SET m.seen = $seen, m.updated_at = $at",
+                        {"id": existing["id"], "seen": seen, "at": now},
+                    )
                 current_state = existing["state"]
                 for item, extra in extras:
                     _, current_state, _ = self._attach_one(existing, item, now, extra)
@@ -493,7 +514,8 @@ class Memory:
                 "CREATE (:Memory {id: $id, text: $text, norm: $norm, "
                 "state: $state, seen: 1, subject: $subject, "
                 "predicate: $predicate, value: $value, key: $key, "
-                "superseded: false, created_at: $at, updated_at: $at})",
+                "superseded: false, created_at: $at, updated_at: $at, "
+                "title: $title})",
                 {
                     "id": new_id,
                     "text": text,
@@ -503,6 +525,7 @@ class Memory:
                     "predicate": predicate,
                     "value": value,
                     "key": key,
+                    "title": title,
                     "at": now,
                 },
             )
