@@ -41,14 +41,42 @@ def _log(method: str, path: str, model: object, gate: str) -> None:
     )
 
 
-def _inject_text(db: str) -> str:
+GATEWAY_RULES = (
+    "LMNL memory is attached to this conversation through a gateway. You cannot "
+    "call memory tools here, so never write tool calls for them. The index below "
+    "lists what memory holds, without values. Do not state a value for any "
+    "subject in the index unless you know it from this conversation. Your final "
+    "answer is checked against memory: if it contradicts a grounded fact, you "
+    "will be asked to correct it."
+)
+
+MEMORY_TOOL_NAMES = frozenset(
+    {"remember", "check", "recall", "attach_evidence", "explain", "index", "verify_reply"}
+)
+
+
+def _has_lmnl_tools(body: dict) -> bool:
+    """True if the request's tools include an LMNL memory tool."""
+    for tool in body.get("tools") or []:
+        if not isinstance(tool, dict):
+            continue
+        fn = tool.get("function") if isinstance(tool.get("function"), dict) else tool
+        name = str(fn.get("name") or "")
+        if name.startswith("lmnl") or name in MEMORY_TOOL_NAMES:
+            return True
+    return False
+
+
+def _inject_text(db: str, body: dict) -> str:
     """Index + rules text, from a fresh read-only store (thread-bound)."""
     store = Store(db, read_only=True)
     try:
         index = build_index(store)
     finally:
         store.close()
-    return f"{index}\n\n{INSTRUCTIONS}"
+    if _has_lmnl_tools(body):
+        return f"{index}\n\n{INSTRUCTIONS}"
+    return f"{GATEWAY_RULES}\n\n{index}"
 
 
 def _inject(body: dict, text: str) -> dict:
@@ -196,7 +224,7 @@ def make_handler(db: str, upstream: str):
             try:
                 body = json.loads(raw)
                 model = body.get("model", "-")
-                injected = _inject(body, _inject_text(db))
+                injected = _inject(body, _inject_text(db, body))
             except Exception as err:
                 print(
                     f"lmnl.gateway failure ({type(err).__name__}); forwarding untouched",

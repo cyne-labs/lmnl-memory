@@ -153,7 +153,7 @@ def test_injection(tmp_path):
         msgs = env.up.requests[0]["body"]["messages"]
         assert msgs[0]["role"] == "system"
         assert "LMNL memory index" in msgs[0]["content"]
-        assert "LMNL is your memory" in msgs[0]["content"]
+        assert gateway.GATEWAY_RULES in msgs[0]["content"]
         assert msgs[1] == {"role": "user", "content": "what is the payments database?"}
 
 
@@ -165,6 +165,26 @@ def test_injection_appends_to_existing_system(tmp_path):
         first = env.up.requests[0]["body"]["messages"][0]["content"]
         assert first.startswith("Be brief.\n\n")
         assert "LMNL memory index" in first
+
+
+def test_no_lmnl_tools_gets_gateway_rules(tmp_path):
+    with Env(tmp_path, [completion("Hello."), completion("Hello.")]) as env:
+        env.gw.post(ask())
+        env.gw.post(ask(tools=[{"type": "function", "function": {"name": "web_search", "parameters": {}}}]))
+        for req in env.up.requests:
+            system = req["body"]["messages"][0]["content"]
+            assert gateway.GATEWAY_RULES in system
+            assert gateway.INSTRUCTIONS not in system
+            assert "call `recall`" not in system
+
+
+def test_lmnl_tools_get_instructions(tmp_path):
+    tools = [{"type": "function", "function": {"name": "lmnl_recall", "parameters": {}}}]
+    with Env(tmp_path, [completion("Hello.")]) as env:
+        env.gw.post(ask(tools=tools))
+        system = env.up.requests[0]["body"]["messages"][0]["content"]
+        assert gateway.INSTRUCTIONS in system
+        assert gateway.GATEWAY_RULES not in system
 
 
 def test_clean_reply_passthrough(tmp_path):
