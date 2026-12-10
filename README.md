@@ -123,7 +123,7 @@ LMNL is a Python library with an MCP server and a JSON CLI (`python -m lmnl.cli 
 | Cursor | MCP (`integrations/cursor`) | `index` tool | By tool only (untested) |
 | Any MCP client | MCP (`python -m lmnl.mcp_server`) | `lmnl://index` and `index` | By tool only |
 | mini-SWE-agent, aider, CI, any shell | `lmnl.cli` plus `integrations/AGENTS.lmnl.md` | `lmnl.cli index` | By tool only; `verify_reply` exits 1 when contradicted, so CI can gate on it |
-| OpenAI-compatible clients | Gateway (`integrations/gateway`) | Injected into requests | Reply gate in the proxy |
+| OpenAI-compatible clients | Gateway (`integrations/gateway`): served by the gateway | Served by the gateway | Reply gate in the proxy |
 
 See each folder's README for install steps and what is assumed.
 

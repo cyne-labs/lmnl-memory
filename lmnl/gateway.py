@@ -11,14 +11,24 @@ without streaming, and the final result is replayed as SSE.
 Standard library only. Binds to loopback only. The Authorization header
 is forwarded to the upstream and never logged or stored. Any gateway
 failure (for example a locked store) forwards the request untouched.
+
+Phase 12: unless turned off, the gateway also serves the LMNL tools
+itself. It adds ``lmnl_*`` tool definitions to the request, runs the
+model's ``lmnl_*`` calls against the store, feeds the results back to the
+model, and returns only the final answer (or the model's calls to the
+client's own tools). The client never sees an ``lmnl_`` call.
 """
 
 from __future__ import annotations
 
 import argparse
+import asyncio
 import copy
+import functools
+import inspect
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -26,7 +36,9 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .index import build_index
+from .memory import Memory
 from .mcp_server import INSTRUCTIONS
+from . import rules, tools
 from .store import Store
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
@@ -34,9 +46,11 @@ CHUNK = 200
 TIMEOUT = 300
 
 
-def _log(method: str, path: str, model: object, gate: str) -> None:
+def _log(
+    method: str, path: str, model: object, gate: str, tool_runs: object = 0
+) -> None:
     print(
-        f"lmnl.gateway {method} {path} model={model} gate={gate}",
+        f"lmnl.gateway {method} {path} model={model} tools={tool_runs} gate={gate}",
         file=sys.stderr,
         flush=True,
     )
@@ -54,6 +68,72 @@ GATEWAY_RULES = (
 MEMORY_TOOL_NAMES = frozenset(
     {"remember", "check", "recall", "attach_evidence", "explain", "index", "verify_reply"}
 )
+
+
+# Served tools (phase 12), in this order. attach_evidence and verify_reply
+# are not served: the gateway gates the final reply itself.
+SERVED_TOOLS = ("recall", "check", "explain", "index", "remember")
+_REMEMBER_PARAMS = (
+    "text", "state", "subject", "predicate", "value", "title", "evidence",
+    "derived_from",
+)
+_LOCKED = {"error": "store is locked by another LMNL process"}
+_READ_TOOLS = {
+    "recall": tools.recall,
+    "explain": tools.explain,
+    "index": tools.index,
+}
+
+
+def lmnl_rules(text: str) -> str:
+    """Rewrite tool names in rules text to their ``lmnl_`` names (same
+    rewrite as integrations/pi/lmnl.ts)."""
+    names = "|".join(sorted(MEMORY_TOOL_NAMES))
+    return re.sub(f"`({names})`", r"`lmnl_\1`", text)
+
+
+def _served_instructions() -> str:
+    """INSTRUCTIONS with ``lmnl_`` names and without the verify_reply
+    paragraph (the gateway gates the reply itself)."""
+    paragraphs = [
+        p for p in INSTRUCTIONS.split("\n\n") if "verify_reply" not in p
+    ]
+    return lmnl_rules("\n\n".join(paragraphs))
+
+
+@functools.lru_cache(maxsize=1)
+def _served_tool_defs() -> tuple[dict, ...]:
+    """OpenAI function tools, derived from the MCP server's own tool
+    definitions so descriptions and schemas have one source."""
+    from .mcp_server import create_server
+
+    listed = asyncio.run(create_server("-").list_tools())
+    by_name = {t.name: t for t in listed}
+    out = []
+    for name in SERVED_TOOLS:
+        tool = by_name[name]
+        schema = copy.deepcopy(tool.input_schema)
+        schema.pop("title", None)
+        props = schema.get("properties", {})
+        if name == "remember":
+            props = {k: props[k] for k in _REMEMBER_PARAMS}
+            schema["properties"] = props
+            schema["required"] = [
+                k for k in schema.get("required", []) if k in props
+            ]
+        for prop in props.values():
+            prop.pop("title", None)
+        out.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": f"lmnl_{name}",
+                    "description": inspect.cleandoc(tool.description or ""),
+                    "parameters": schema,
+                },
+            }
+        )
+    return tuple(out)
 
 
 def _has_lmnl_tools(body: dict) -> bool:
@@ -80,13 +160,17 @@ def _shell_hint(db: str) -> str:
     )
 
 
-def _inject_text(db: str, body: dict, shell_hint: bool = False) -> str:
+def _inject_text(
+    db: str, body: dict, shell_hint: bool = False, serve: bool = False
+) -> str:
     """Index + rules text, from a fresh read-only store (thread-bound)."""
     store = Store(db, read_only=True)
     try:
         index = build_index(store)
     finally:
         store.close()
+    if serve:
+        return f"{index}\n\n{_served_instructions()}"
     if _has_lmnl_tools(body):
         return f"{index}\n\n{INSTRUCTIONS}"
     if shell_hint:
@@ -110,6 +194,73 @@ def _inject(body: dict, text: str) -> dict:
     else:
         messages.insert(0, {"role": "system", "content": text})
     out["messages"] = messages
+    return out
+
+
+def _parse_args(raw: object) -> dict:
+    if raw is None or raw == "":
+        return {}
+    args = json.loads(raw) if isinstance(raw, str) else raw
+    if not isinstance(args, dict):
+        raise ValueError("arguments must be a JSON object")
+    return args
+
+
+def _run_tool(db: str, docs_root: str, call: dict) -> dict:
+    """Run one ``lmnl_*`` call. Always returns a dict; never raises."""
+    fn = call.get("function") or {}
+    name = str(fn.get("name") or "")[len("lmnl_"):]
+    try:
+        args = _parse_args(fn.get("arguments"))
+    except ValueError as err:  # includes json.JSONDecodeError
+        return {"error": f"bad arguments: {err}"}
+    if name not in SERVED_TOOLS:
+        return {"error": f"unknown tool: lmnl_{name}"}
+    try:
+        if name in _READ_TOOLS:
+            store = Store(db, read_only=True)
+            try:
+                return _READ_TOOLS[name](store, **args)
+            finally:
+                store.close()
+        memory = Memory(db, docs_root=docs_root)
+        try:
+            if name == "check":
+                return memory.check(**args)
+            return tools.remember(memory, **args)
+        finally:
+            memory.close()
+    except rules.RuleError as err:
+        return {"error": str(err)}
+    except Exception as err:  # noqa: BLE001 - the model gets the error
+        if "storage locked" in str(err):
+            return dict(_LOCKED)
+        return {"error": f"{type(err).__name__}: {err}"}
+
+
+def _is_lmnl(call: object) -> bool:
+    fn = call.get("function") if isinstance(call, dict) else None
+    name = fn.get("name") if isinstance(fn, dict) else None
+    return isinstance(name, str) and name.startswith("lmnl_")
+
+
+def _strip_lmnl(completion: dict) -> dict:
+    """Copy of a completion without any ``lmnl_`` tool call."""
+    out = copy.deepcopy(completion)
+    for choice in out.get("choices") or []:
+        message = choice.get("message") or {}
+        calls = message.get("tool_calls")
+        if not calls:
+            continue
+        kept = [c for c in calls if not _is_lmnl(c)]
+        if kept:
+            message["tool_calls"] = kept
+        else:
+            message.pop("tool_calls", None)
+            if message.get("content") is None:
+                message["content"] = ""
+            if choice.get("finish_reason") == "tool_calls":
+                choice["finish_reason"] = "stop"
     return out
 
 
@@ -194,7 +345,17 @@ def _sse(completion: dict) -> bytes:
     return b"".join(out)
 
 
-def make_handler(db: str, upstream: str, shell_hint: bool = False):
+def make_handler(
+    db: str,
+    upstream: str,
+    shell_hint: bool = False,
+    serve_tools: bool = True,
+    max_tool_rounds: int = 6,
+    docs_root: str | None = None,
+):
+    docs = docs_root if docs_root is not None else os.getcwd()
+    if serve_tools:
+        _served_tool_defs()  # derive once, before serving
     root = upstream.rstrip("/")
     if root.endswith("/v1"):
         root = root[:-3]
@@ -236,10 +397,20 @@ def make_handler(db: str, upstream: str, shell_hint: bool = False):
             auth = self.headers.get("Authorization")
             url = root + self.path
             model: object = "-"
+            serve = False
             try:
                 body = json.loads(raw)
                 model = body.get("model", "-")
-                injected = _inject(body, _inject_text(db, body, shell_hint))
+                serve = (
+                    serve_tools
+                    and not _has_lmnl_tools(body)
+                    and body.get("tool_choice") != "none"
+                )
+                injected = _inject(body, _inject_text(db, body, shell_hint, serve))
+                if serve:
+                    injected["tools"] = list(injected.get("tools") or []) + [
+                        copy.deepcopy(t) for t in _served_tool_defs()
+                    ]
             except Exception as err:
                 print(
                     f"lmnl.gateway failure ({type(err).__name__}); forwarding untouched",
@@ -257,10 +428,21 @@ def make_handler(db: str, upstream: str, shell_hint: bool = False):
             gate = "skipped"
             extra: dict = {}
             completion = None
+            runs = 0
+            limit = False
             if res.status == 200:
                 try:
                     completion = json.loads(res.data)
-                    gate, completion = self._gate(req, completion, url, auth)
+                    if serve:
+                        runs, limit, req, completion, res = self._tool_loop(
+                            req, completion, res, url, auth
+                        )
+                    if res.status != 200:
+                        completion = None
+                    elif limit:
+                        gate = "skipped"
+                    else:
+                        gate, completion = self._gate(req, completion, url, auth)
                 except Exception as err:
                     print(
                         f"lmnl.gateway gate failure ({type(err).__name__})",
@@ -269,7 +451,19 @@ def make_handler(db: str, upstream: str, shell_hint: bool = False):
                     )
                     gate = "skipped"
                     completion = None
-            _log("POST", self.path, model, gate)
+                    if serve:
+                        # Last upstream response, minus any lmnl_ call.
+                        try:
+                            parsed = json.loads(res.data)
+                            if res.status == 200 and isinstance(parsed, dict):
+                                completion = _strip_lmnl(parsed)
+                        except Exception:  # noqa: BLE001
+                            completion = None
+            _log("POST", self.path, model, gate, "limit" if limit else runs)
+            if limit:
+                extra["X-LMNL-Tools"] = "limit"
+            elif runs:
+                extra["X-LMNL-Tools"] = str(runs)
             if gate == "corrected":
                 extra["X-LMNL-Gate"] = "corrected"
             if completion is None:
@@ -280,6 +474,40 @@ def make_handler(db: str, upstream: str, shell_hint: bool = False):
                 self._send(
                     200, "application/json", json.dumps(completion).encode(), extra
                 )
+
+        def _tool_loop(self, req: dict, completion: dict, res: _Upstream, url, auth):
+            """Run the model's lmnl_ calls until it answers or calls only
+            client tools. Returns (runs, limit, req, completion, res)."""
+            runs = 0
+            rounds = 0
+            while True:
+                choice = (completion.get("choices") or [{}])[0]
+                message = choice.get("message") or {}
+                calls = message.get("tool_calls") or []
+                mine = [c for c in calls if _is_lmnl(c)]
+                if not mine:
+                    return runs, False, req, completion, res
+                if rounds >= max_tool_rounds:
+                    return runs, True, req, _strip_lmnl(completion), res
+                rounds += 1
+                kept = dict(message)
+                kept["tool_calls"] = mine
+                messages = list(req["messages"]) + [kept]
+                for call in mine:
+                    result = _run_tool(db, docs, call)
+                    runs += 1
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": call.get("id", ""),
+                            "content": json.dumps(result),
+                        }
+                    )
+                req = dict(req, messages=messages)
+                res = _call(url, "POST", json.dumps(req).encode(), auth)
+                if res.status != 200:
+                    return runs, False, req, completion, res
+                completion = json.loads(res.data)
 
         def _gate(self, req: dict, completion: dict, url: str, auth):
             """Return (gate, completion). Retries upstream at most once."""
@@ -315,12 +543,24 @@ def make_handler(db: str, upstream: str, shell_hint: bool = False):
 
 
 def serve(
-    db: str, upstream: str, host: str, port: int, shell_hint: bool = False
+    db: str,
+    upstream: str,
+    host: str,
+    port: int,
+    shell_hint: bool = False,
+    serve_tools: bool = True,
+    max_tool_rounds: int = 6,
+    docs_root: str | None = None,
 ) -> ThreadingHTTPServer:
     class Server(ThreadingHTTPServer):
         daemon_threads = True
 
-    return Server((host, port), make_handler(db, upstream, shell_hint))
+    return Server(
+        (host, port),
+        make_handler(
+            db, upstream, shell_hint, serve_tools, max_tool_rounds, docs_root
+        ),
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -336,6 +576,23 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="tell shell-capable agents how to query memory with the LMNL CLI",
     )
+    parser.add_argument(
+        "--no-serve-tools",
+        action="store_true",
+        help="do not serve the lmnl_* memory tools to the model",
+    )
+    parser.add_argument(
+        "--max-tool-rounds",
+        type=int,
+        default=6,
+        help="most rounds of lmnl_* tool calls per request (default 6)",
+    )
+    parser.add_argument(
+        "--docs-root",
+        default=None,
+        help="directory to verify document evidence against "
+        "(default: the current directory)",
+    )
     args = parser.parse_args(argv)
     if args.host not in LOCAL_HOSTS:
         print(
@@ -344,7 +601,14 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
     server = serve(
-        args.db, args.upstream, args.host, args.port, shell_hint=args.shell_hint
+        args.db,
+        args.upstream,
+        args.host,
+        args.port,
+        shell_hint=args.shell_hint,
+        serve_tools=not args.no_serve_tools,
+        max_tool_rounds=args.max_tool_rounds,
+        docs_root=args.docs_root,
     )
     try:
         server.serve_forever()
