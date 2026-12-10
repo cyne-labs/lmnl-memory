@@ -1,0 +1,98 @@
+"""Tests for the shared hook module (lmnl/hook.py), per harness."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from tests.test_hook_stop import CLEAN, CONTRADICTING, _build_db
+
+ROOT = Path(__file__).parent.parent
+
+# harness -> (payload key holding the reply, loop-guard key, block decision)
+SHAPES = {
+    "claude": ("last_assistant_message", "stop_hook_active", "block"),
+    "codex": ("last_assistant_message", "stop_hook_active", "block"),
+    "gemini": ("prompt_response", "stop_hook_active", "deny"),
+}
+
+
+def _run(harness: str, event: str, db: str, stdin: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [
+            sys.executable, "-m", "lmnl.hook",
+            "--harness", harness, "--event", event, "--db", db,
+        ],
+        input=stdin,
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        timeout=60,
+    )
+
+
+def _stop_payload(harness: str, text: str, **extra) -> str:
+    reply_key = SHAPES[harness][0]
+    return json.dumps({reply_key: text, **extra})
+
+
+@pytest.mark.parametrize("harness", list(SHAPES))
+def test_contradicted_reply_gives_block_shape(tmp_path, harness):
+    db = _build_db(tmp_path)
+    result = _run(harness, "stop", db, _stop_payload(harness, CONTRADICTING))
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    assert set(out) == {"decision", "reason"}
+    assert out["decision"] == SHAPES[harness][2]
+    assert out["reason"].startswith("LMNL gate:")
+    assert "docs/adr-007.md" in out["reason"]
+
+
+@pytest.mark.parametrize("harness", list(SHAPES))
+def test_clean_reply_prints_nothing(tmp_path, harness):
+    db = _build_db(tmp_path)
+    result = _run(harness, "stop", db, _stop_payload(harness, CLEAN))
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == ""
+
+
+@pytest.mark.parametrize("harness", list(SHAPES))
+def test_loop_guard_allows_contradicted_reply(tmp_path, harness):
+    db = _build_db(tmp_path)
+    guard = SHAPES[harness][1]
+    result = _run(
+        harness, "stop", db, _stop_payload(harness, CONTRADICTING, **{guard: True})
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == ""
+
+
+@pytest.mark.parametrize("harness", list(SHAPES))
+@pytest.mark.parametrize("event", ["start", "stop"])
+def test_garbage_stdin_exits_zero(tmp_path, harness, event):
+    db = _build_db(tmp_path)
+    result = _run(harness, event, db, "not json\n{broken")
+    assert result.returncode == 0
+
+
+@pytest.mark.parametrize("harness", list(SHAPES))
+def test_missing_store_exits_zero_and_prints_nothing(tmp_path, harness):
+    result = _run(
+        harness, "stop", str(tmp_path / "nope"), _stop_payload(harness, CONTRADICTING)
+    )
+    assert result.returncode == 0
+    assert result.stdout == ""
+
+
+@pytest.mark.parametrize("harness", list(SHAPES))
+def test_start_prints_index_context(tmp_path, harness):
+    db = _build_db(tmp_path)
+    result = _run(harness, "start", db, "{}")
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)["hookSpecificOutput"]
+    assert out["hookEventName"] == "SessionStart"
+    assert "payments database" in out["additionalContext"]

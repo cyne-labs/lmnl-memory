@@ -292,6 +292,10 @@ def test_cli_output_matches_mcp_output(tmp_path):
                     assert cli_body["cited"] and mcp_body["cited"]
                     assert "check_id" in cli_body and "check_id" in mcp_body
 
+                if tool == "index":
+                    assert strip(cli_body)["index"].splitlines() == strip(
+                        mcp_body
+                    )["index"].splitlines()
                 assert strip(cli_body) == strip(mcp_body), tool
 
     asyncio.run(scenario())

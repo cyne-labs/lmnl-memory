@@ -87,7 +87,8 @@ def build_index(store: Store, limit: int = 60) -> str:
         ]
         return max(row["updated_at"] for row in rows_in_subject)
 
-    subjects = sorted(keyed, key=subject_key, reverse=True)
+    # Ties on updated_at fall back to the subject name, so the order is stable.
+    subjects = sorted(sorted(keyed), key=subject_key, reverse=True)
 
     lines: list[str] = []
     for subject in subjects:
