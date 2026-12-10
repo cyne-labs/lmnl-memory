@@ -47,6 +47,8 @@ A memory is a **fact** only when it is grounded: `established`, or `derived` fro
 
 Requires Python 3.12+. Windows paths are shown; on macOS or Linux use `.venv/bin/`.
 
+No API key, LLM or cloud service is needed. The engine, demo, viewer and tests run locally. The agent integrations use whatever model your agent already has; the gateway forwards to any OpenAI-compatible endpoint you give it with `--upstream` (we tested a local llama-server).
+
 ```
 git clone https://github.com/cyne-labs/lmnl-memory
 cd lmnl-memory
