@@ -11,10 +11,10 @@ is the tool's arguments as one JSON object; omit it for ``{}`` or use
 ``-`` to read the JSON from stdin.
 
 The CLI prints exactly what the MCP tool returns, as JSON on one line,
-on stdout. Read-only tools (``check``, ``recall``, ``explain``,
-``index``, ``verify_reply``) open the store read-only, so they work while
-the MCP server (or any other writer) holds the store. Write tools
-(``remember``, ``attach_evidence``) open the writer.
+on stdout. Read-only tools (``recall``, ``explain``, ``index``,
+``verify_reply``) open the store read-only, so they work while the MCP
+server (or any other writer) holds the store. Write tools
+(``remember``, ``check``, ``attach_evidence``) open the writer.
 
 Exit codes: 0 on success, 1 for ``verify_reply`` when a finding is
 CONTRADICTED, 2 on bad input, 3 when the store is locked by another
@@ -41,7 +41,7 @@ _TOOLS = (
     "index",
     "verify_reply",
 )
-_WRITE_TOOLS = ("remember", "attach_evidence")
+_WRITE_TOOLS = ("remember", "check", "attach_evidence")
 
 _LOCKED_ERROR = (
     "store is locked by another LMNL process; use that process "
@@ -129,7 +129,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
-        if args.tool in _WRITE_TOOLS:
+        if args.tool == "check":
+            # Like the MCP server, a check records a Check node, so it
+            # runs through the writer (Memory.check), not the read-only
+            # store function.
+            result = memory.check(**tool_args)
+        elif args.tool in _WRITE_TOOLS:
             result = getattr(tools, args.tool)(memory, **tool_args)
         else:
             result = getattr(tools, args.tool)(store, **tool_args)

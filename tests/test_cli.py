@@ -130,10 +130,29 @@ def test_cli_read_only_tools_work_beside_an_open_writer(tmp_path):
                 }
             ),
         )
-        assert result.returncode == 0, result.stderr
-        assert json.loads(result.stdout)["verdict"] == "CONTRADICTED"
+        # check is a write tool: it records a Check node, so it is locked
+        # while another process holds the writer.
+        assert result.returncode == 3, result.stderr
+        assert json.loads(result.stdout)["error"] == (
+            "store is locked by another LMNL process; use that process "
+            "(for example its MCP server) instead"
+        )
     finally:
         writer.close()
+
+    result = cli(
+        db,
+        "check",
+        json.dumps(
+            {
+                "subject": "payments database",
+                "predicate": "is",
+                "value": "MySQL 8",
+            }
+        ),
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["verdict"] == "CONTRADICTED"
 
 
 def test_cli_write_tools_locked_by_open_writer_exit_3(tmp_path):
@@ -227,8 +246,11 @@ def test_cli_output_matches_mcp_output(tmp_path):
             },
         ),
         (
+            # A citing check: the seeded store holds "Postgres 16" for the
+            # payments database, so "MySQL 8" is CONTRADICTED and cites the
+            # memory that holds.
             "check",
-            {"subject": "cache", "predicate": "is", "value": "Redis"},
+            {"subject": "payments database", "predicate": "is", "value": "MySQL 8"},
         ),
         (
             "recall",
@@ -261,6 +283,14 @@ def test_cli_output_matches_mcp_output(tmp_path):
                 result = cli(db_cli, tool, json.dumps(args))
                 assert result.returncode == 0, result.stderr
                 cli_body = json.loads(result.stdout)
+
+                if tool == "check":
+                    # Both sides record a Check node for the contradicting
+                    # claim and cite the memory that holds the other value.
+                    assert cli_body["verdict"] == "CONTRADICTED"
+                    assert mcp_body["verdict"] == "CONTRADICTED"
+                    assert cli_body["cited"] and mcp_body["cited"]
+                    assert "check_id" in cli_body and "check_id" in mcp_body
 
                 assert strip(cli_body) == strip(mcp_body), tool
 
