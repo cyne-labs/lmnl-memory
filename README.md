@@ -160,6 +160,8 @@ relate -d data/demo-db --read-only "MATCH (c:Check)-[:CITES]->(m:Memory) RETURN 
 ## Where the data lives
 
 - **`store/demo-db/`**: the committed persistent Relate store, as it stands after the full scripted demo (8 memories, the Postgres fact superseded by the migration, 3 checks). Open it with `python -m lmnl.viewer --db store/demo-db` or query it with the `relate` CLI.
+- **`store/onboarding-db/`**: the store after the second scripted demo (`demo.run_onboarding`), an agent onboarding onto an internal API.
+- **`store/codebase-db/`**: a memory of this codebase, built by four Claude Haiku agents working in parallel while they read the repo, each through `lmnl.cli`: 78 memories (56 established, 12 derived, 10 assumptions), 66 evidence links whose quotes LMNL verified against the real files, 8 checks, and one real supersession: an agent found that `docs/spec/04-mcp.md` still says the server has five tools, saved the code's eight tools, and superseded the stale spec claim (`m-2` by `m-11`). Open it with `python -m lmnl.viewer --db store/codebase-db`.
 - **`data/<name>-db/`**: stores you create locally (the demo writes `data/demo-db`). `data/` is gitignored.
 
 ## Use with any agent
