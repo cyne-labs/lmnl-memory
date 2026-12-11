@@ -34,9 +34,15 @@ A memory is a **fact** only when it is grounded: `established`, or `derived` fro
 - **MCP server.** Eight tools: `remember`, `check`, `recall`, `fuzzy_recall` (typo-tolerant search), `attach_evidence`, `explain`, `index` and `verify_reply`. The agent never gets raw Cypher write access.
 - **Say-time gate.** A Claude Code `Stop` hook scans the agent's final reply before the turn ends. If the reply states a value that contradicts a grounded fact, the reply is blocked and the agent must correct it.
 
-## Graph model
+## How it uses Relate
 
-LMNL runs Relate embedded, in **directory mode**: each store is a directory on disk (for example `data/demo-db`), opened with `relate.connect(path)`. The MCP server holds the single writer connection; the gate, the viewer and read-only CLI commands open the same directory read-only.
+LMNL runs Relate embedded, in **directory mode**: each store is a directory on disk (for example `data/demo-db`, or the committed `store/demo-db`), opened with `relate.connect(path)`. The MCP server holds the single writer connection; the gate, the viewer and read-only CLI commands open the same directory read-only.
+
+Why directory mode: agent memory has to outlive the agent's session and be shared by several local processes at once (the MCP server writing, the hooks, viewer and CLI reading), so it needs a persistent store on disk; an in-memory store would be lost when the server stops. A directory is also easy to inspect, copy and commit, which is how the saved demo graph ships in this repo.
+
+Every memory, piece of evidence, derivation, supersession, state transition and check is a node or relationship, so every verdict is a graph walk. Recall uses Relate's FULLTEXT index (exact, prefix `term*` and fuzzy `term~N`).
+
+## Graph model
 
 ```
 (:Memory {id, text, state, seen, subject, predicate, value, superseded, ...})
