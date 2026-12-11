@@ -52,11 +52,9 @@ A memory is a **fact** only when it is grounded: `established`, or `derived` fro
 
 ## How it uses Relate
 
-LMNL runs Relate embedded, in **directory mode**: each store is a directory on disk (for example `data/demo-db`, or the committed `store/demo-db`), opened with `relate.connect(path)`. The MCP server holds the single writer connection; the gate, the viewer and read-only CLI commands open the same directory read-only.
-
-Why directory mode: agent memory has to outlive the agent's session and be shared by several local processes at once (the MCP server writing, the hooks, viewer and CLI reading), so it needs a persistent store on disk; an in-memory store would be lost when the server stops. A directory is also easy to inspect, copy and commit, which is how the saved demo graph ships in this repo.
-
-Every memory, piece of evidence, derivation, supersession, state transition and check is a node or relationship, so every verdict is a graph walk. Recall uses Relate's FULLTEXT index (exact, prefix `term*` and fuzzy `term~N`).
+- **Mode:** directory. Each store is a directory on disk, opened in-process with `relate.connect(path)`.
+- **Why this mode:** agent memory has to outlive the agent's session and be shared by several local processes at once: the MCP server holds the single writer connection, while the hooks, the reply gate, the viewer and read-only CLI commands open the same directory read-only. An in-memory store would be lost when the server stops. A directory is also easy to inspect, copy and commit, which is how the saved demo graph ships in this repo.
+- **What the graph models:** every memory, piece of evidence, derivation, supersession, state transition and check is a node or relationship (see [Graph model](#graph-model)). A memory's trust state is decided by walking its `SUPPORTED_BY`/`REFUTED_BY` evidence edges and its `DERIVED_FROM` chain, so superseding one fact ungrounds everything derived from it. Recall uses Relate's FULLTEXT index (exact, prefix `term*` and fuzzy `term~N`).
 
 ## Graph model
 
@@ -145,6 +143,11 @@ Every check the agent made, and what it was checked against:
 ```
 relate -d data/demo-db --read-only "MATCH (c:Check)-[:CITES]->(m:Memory) RETURN c.id AS check, c.verdict AS verdict, c.value AS claimed, m.text AS cited ORDER BY check"
 ```
+
+## Where the data lives
+
+- **`store/demo-db/`**: the committed persistent Relate store, as it stands after the full scripted demo (8 memories, the Postgres fact superseded by the migration, 3 checks). Open it with `python -m lmnl.viewer --db store/demo-db` or query it with the `relate` CLI.
+- **`data/<name>-db/`**: stores you create locally (the demo writes `data/demo-db`). `data/` is gitignored.
 
 ## Use with any agent
 
