@@ -1,0 +1,174 @@
+{
+  "format_version": 9,
+  "next_node_id": 24,
+  "next_rel_id": 15,
+  "checkpoint_lsn": 14,
+  "commit_ts": 14,
+  "node_parts": [
+    {
+      "path": "nodes/0-262144-152e3295664ca46e4f993cbb4cb9a8f7.parquet",
+      "id_lo": 0,
+      "id_hi": 262144,
+      "rows": 24,
+      "bytes": 3155
+    }
+  ],
+  "rel_parts": [
+    {
+      "path": "relationships/0-262144-b65d28524780b9312a9da645c8323ccc.parquet",
+      "id_lo": 0,
+      "id_hi": 262144,
+      "rows": 15,
+      "bytes": 1481
+    }
+  ],
+  "bytes_per_node": 131.45833333333334,
+  "bytes_per_rel": 98.73333333333333,
+  "codec": "parquet",
+  "indexes": [
+    {
+      "name": "check_id",
+      "label": "Check",
+      "property": "id#RANGE#check_id"
+    },
+    {
+      "name": "evidence_id",
+      "label": "Evidence",
+      "property": "id#RANGE#evidence_id"
+    },
+    {
+      "name": "memory_id",
+      "label": "Memory",
+      "property": "id#RANGE#memory_id"
+    },
+    {
+      "name": "memory_text",
+      "label": "Memory",
+      "property": "text#FULLTEXT#memory_text"
+    }
+  ],
+  "constraints": [
+    {
+      "name": "check_id",
+      "relationship": false,
+      "label": "Check",
+      "properties": [
+        "id"
+      ],
+      "kind": "unique",
+      "property_type": null
+    },
+    {
+      "name": "evidence_id",
+      "relationship": false,
+      "label": "Evidence",
+      "properties": [
+        "id"
+      ],
+      "kind": "unique",
+      "property_type": null
+    },
+    {
+      "name": "memory_id",
+      "relationship": false,
+      "label": "Memory",
+      "properties": [
+        "id"
+      ],
+      "kind": "unique",
+      "property_type": null
+    }
+  ],
+  "theater": {
+    "databases": {
+      "neo4j": [
+        25,
+        false
+      ],
+      "system": [
+        25,
+        false
+      ],
+      "system_ontologies": [
+        25,
+        false
+      ]
+    },
+    "index_details": {
+      "check_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Check"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "evidence_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Evidence"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "memory_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Memory"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "memory_text": {
+        "kind": "Fulltext",
+        "relationship": false,
+        "labels": [
+          "Memory"
+        ],
+        "properties": [
+          "text"
+        ],
+        "with_properties": []
+      }
+    },
+    "index_options": {
+      "check_id": {},
+      "evidence_id": {},
+      "memory_id": {},
+      "memory_text": {
+        "indexConfig": {
+          "t": "map",
+          "v": {
+            "fulltext.analyzer": {
+              "t": "string",
+              "v": "standard-no-stop-words"
+            },
+            "fulltext.eventually_consistent": {
+              "t": "bool",
+              "v": false
+            }
+          }
+        }
+      }
+    },
+    "graph_types": {},
+    "current_graph_type": {
+      "node_types": [],
+      "edge_types": [],
+      "constraints": [],
+      "drop_constraint_names": []
+    },
+    "derived_constraints": {}
+  },
+  "query_engine": "in-memory",
+  "write_engine": "local"
+}
