@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/lmnl-logo.svg" alt="LMNL memory" width="220"></p>
+
 # LMNL memory
 
 A truth-first memory engine for agents, built on [Relate](https://relatedb.ai), the embedded openCypher graph database.
