@@ -26,6 +26,19 @@ Open `http://127.0.0.1:8765/` to see the committed graph (`store/demo-db`). To r
 
 Coding agents keep memory across sessions, but most agent memory treats anything said often enough as true. A guess repeated in chat becomes a "fact", and an outdated fact keeps being repeated after the system has changed. LMNL is for anyone running a coding agent (Claude Code, Antigravity, Codex, Gemini CLI, pi, or any MCP client) on a real project: it keeps a guess an assumption until a document or observation supports it, lets a newer document supersede an old fact, and catches a reply that states a stale fact before the user sees it.
 
+## Results at a glance
+
+| Measure | Result | Source |
+|---|---|---|
+| Scripted demo over the real MCP server | 9/9 steps PASS on a fresh clone | `python -m demo.run_demo` |
+| Automated tests | 304 passing | `python -m pytest -q` |
+| Reply gate speed | 25-sentence reply checked against 5,000 facts in under 10 ms (about 1 ms warm); the first version took 449 ms | `tests/test_gate_perf.py` |
+| Fuzzy recall speed | about 45-60 ms per call at 5,000 memories, in process | `docs/spec/13-fuzzy-recall.md` |
+| Repeating a rumour | saved 5 times from chat, still an `assumption` | demo step 2 |
+| Superseding a fact | the old fact and everything derived from it lose grounding in one graph walk | demo steps 5-6 |
+| Agents tested live | Claude Code, Antigravity, pi, opencode, mini-SWE-agent, and two local models through the gateway | [Use with any agent](#use-with-any-agent) |
+| Models, keys, cloud services needed | none | [Setup and run](#setup-and-run) |
+
 ## The five states
 
 | State | Meaning |
