@@ -36,6 +36,8 @@ A memory is a **fact** only when it is grounded: `established`, or `derived` fro
 
 ## Graph model
 
+LMNL runs Relate embedded, in **directory mode**: each store is a directory on disk (for example `data/demo-db`), opened with `relate.connect(path)`. The MCP server holds the single writer connection; the gate, the viewer and read-only CLI commands open the same directory read-only.
+
 ```
 (:Memory {id, text, state, seen, subject, predicate, value, superseded, ...})
 (:Memory)-[:SUPPORTED_BY|REFUTED_BY]->(:Evidence {kind, ref, excerpt})
