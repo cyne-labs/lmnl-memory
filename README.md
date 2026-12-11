@@ -204,7 +204,7 @@ These are deliberate, and worth knowing before you rely on LMNL:
 lmnl/rules.py       pure state and verdict rules (no I/O)
 lmnl/store.py       Relate connection and schema
 lmnl/memory.py      remember, recall, check, explain on the graph
-lmnl/mcp_server.py  MCP server (5 tools)
+lmnl/mcp_server.py  MCP server (8 tools)
 lmnl/gate.py        say-time contradiction scan
 lmnl/hook_stop.py   Claude Code Stop hook
 lmnl/cli.py         read-only CLI
