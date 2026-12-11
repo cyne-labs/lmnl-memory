@@ -10,6 +10,22 @@ Everything runs locally. There is no cloud service and no model inside the engin
 
 ![The LMNL viewer after the demo: the Postgres fact is struck through, the rumour is a dashed assumption seen five times, and checks sit beside the memories they cite.](docs/viewer.png)
 
+## For judges (60 seconds)
+
+```
+git clone https://github.com/cyne-labs/lmnl-memory
+cd lmnl-memory
+python -m venv .venv
+.venv\Scripts\pip install -e .[dev]
+.venv\Scripts\python -m lmnl.viewer --db store/demo-db
+```
+
+Open `http://127.0.0.1:8765/` to see the committed graph (`store/demo-db`). To rebuild it live, see [Setup and run](#setup-and-run). On macOS or Linux use `.venv/bin/`.
+
+## Use case
+
+Coding agents keep memory across sessions, but most agent memory treats anything said often enough as true. A guess repeated in chat becomes a "fact", and an outdated fact keeps being repeated after the system has changed. LMNL is for anyone running a coding agent (Claude Code, Antigravity, Codex, Gemini CLI, pi, or any MCP client) on a real project: it keeps a guess an assumption until a document or observation supports it, lets a newer document supersede an old fact, and catches a reply that states a stale fact before the user sees it.
+
 ## The five states
 
 | State | Meaning |
@@ -53,7 +69,7 @@ Every memory, piece of evidence, derivation, supersession, state transition and 
 (:Check {id, verdict, ...})-[:CITES]->(:Memory)
 ```
 
-## Quick start
+## Setup and run
 
 Requires Python 3.12+. Windows paths are shown; on macOS or Linux use `.venv/bin/`.
 
