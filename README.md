@@ -61,6 +61,15 @@ python -m venv .venv
 .venv\Scripts\python -m pytest -q
 ```
 
+**A saved graph is included:** `store/demo-db` is the persistent Relate store as it stands after the full scripted demo (8 memories, the Postgres fact superseded by the migration, 3 checks). Open it read-only without running anything:
+
+```
+.venv\Scripts\python -m lmnl.viewer --db store/demo-db
+.venv\Scripts\python -m lmnl.cli --db store/demo-db index
+```
+
+Both open the store read-only and leave the files unchanged. To build your own, run the scripted demo below; it writes to `data/demo-db`.
+
 Run the scripted demo. It drives the real MCP server over stdio and prints a PASS/FAIL line per step:
 
 ```
