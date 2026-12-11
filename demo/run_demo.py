@@ -22,8 +22,6 @@ from pathlib import Path
 from mcp import ClientSession, StdioServerParameters, stdio_client
 
 from demo import seed as demo_seed
-from lmnl.gate import Finding, load_keys, scan
-from lmnl.store import Store
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = "demo/docs/migration-2026-12.md"
@@ -355,23 +353,19 @@ async def run(db_path: str, pace: float, color: bool) -> int:
 
             # ---------------------------------------------------- step 9
             narrator.step(9, "the say-time gate: scan two draft replies")
-            # Open the live store read-only, exactly as lmnl.gate does,
-            # while the MCP server keeps its writer connection open.
-            store = Store(str(db_path), read_only=True)
-            try:
-                keys = load_keys(store)
-            finally:
-                store.close()
-            narrator.note(
-                f"gate reads {len(keys)} keys read-only while the server runs"
-            )
+            # Ask the MCP server itself (the single writer) to run the
+            # gate, so the answer never comes from a stale snapshot.
+            narrator.note("gate runs inside the MCP server (verify_reply)")
 
             stale_draft = (
                 "Heads up: the payments DB is on Postgres 16, "
                 "so use pg_dump for backups."
             )
             narrator.note(f"draft a: {stale_draft}")
-            stale_findings = scan(stale_draft, keys)
+            stale_result = body(
+                await session.call_tool("verify_reply", {"text": stale_draft})
+            )
+            stale_findings = stale_result["findings"]
             narrator.result(_findings_text(stale_findings))
 
             fresh_draft = (
@@ -379,22 +373,27 @@ async def run(db_path: str, pace: float, color: bool) -> int:
                 "backups use mysqldump."
             )
             narrator.note(f"draft b: {fresh_draft}")
-            fresh_findings = scan(fresh_draft, keys)
+            fresh_result = body(
+                await session.call_tool("verify_reply", {"text": fresh_draft})
+            )
+            fresh_findings = fresh_result["findings"]
             narrator.result(_findings_text(fresh_findings))
 
             contradicted = [
                 finding
                 for finding in stale_findings
-                if finding.verdict == "CONTRADICTED"
+                if finding["verdict"] == "CONTRADICTED"
             ]
             record(
                 9,
                 "gate blocks stale Postgres reply, passes MySQL reply",
                 len(contradicted) == 1
-                and contradicted[0].memory_id == new_id
-                and MIGRATION in contradicted[0].refs
+                and contradicted[0]["memory_id"] == new_id
+                and MIGRATION in contradicted[0]["message"]
+                and not stale_result["ok"]
+                and fresh_result["ok"]
                 and not any(
-                    finding.verdict == "CONTRADICTED"
+                    finding["verdict"] == "CONTRADICTED"
                     for finding in fresh_findings
                 ),
             )
@@ -414,10 +413,12 @@ def _tag(memory: dict) -> str:
     return f'{memory["state"]}, fact' if fact else memory["state"]
 
 
-def _findings_text(findings: list[Finding]) -> str:
+def _findings_text(findings: list[dict]) -> str:
     if not findings:
         return "no findings"
-    return "\n".join(f"{finding.verdict} {finding.message}" for finding in findings)
+    return "\n".join(
+        f'{finding["verdict"]} {finding["message"]}' for finding in findings
+    )
 
 
 def _recall_text(results: list[dict]) -> str:
